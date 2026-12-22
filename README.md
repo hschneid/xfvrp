@@ -281,6 +281,9 @@ Copyright (c) 2012-2026 Holger Schneider
 
 ## Change Log
 
+### 11.7
+- Small performance improvements in neighborhood evaluation code 
+
 ### 11.6.1
 - Latest release
 - Bug fixes and stability improvements
