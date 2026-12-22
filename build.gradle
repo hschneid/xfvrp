@@ -40,10 +40,13 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     testRuntimeOnly "org.junit.vintage:junit-vintage-engine"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher"
-    testImplementation 'net.bytebuddy:byte-buddy:1.18.12'
-    testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.22.2'
+    testImplementation 'net.bytebuddy:byte-buddy:1.18.17'
+    testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.23.1'
 }
 
+test {
+    useJUnitPlatform()
+}
 
 // Maven - Publish
 mavenPublishing {
