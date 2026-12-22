@@ -4,7 +4,7 @@ import xf.xfvrp.base.Node;
 import xf.xfvrp.base.SiteType;
 import xf.xfvrp.base.XFVRPModel;
 import xf.xfvrp.opt.Solution;
-import xf.xfvrp.opt.improve.routebased.RouteEdgeDistances;
+import xf.xfvrp.opt.improve.routebased.RouteSearchContext;
 
 import java.util.Queue;
 
@@ -24,41 +24,56 @@ public class XFVRPMoveSearchUtil {
      */
     public static void search(Solution solution, Queue<float[]> improvingSteps, int maxSegmentLength, boolean isInvertationActive) {
         if (maxSegmentLength <= 0) return;
-        Node[][] routes = solution.getRoutes();
-        float[][] edges = RouteEdgeDistances.optimizationDistances(solution);
-
-        int nbrOfRoutes = routes.length;
+        RouteSearchContext context = new RouteSearchContext(solution);
+        int nbrOfRoutes = context.getRoutes().length;
         for (int srcRtIdx = 0; srcRtIdx < nbrOfRoutes; srcRtIdx++) {
-            Node[] srcRoute = routes[srcRtIdx];
-            float[] srcEdges = edges[srcRtIdx];
             for (int dstRtIdx = 0; dstRtIdx < nbrOfRoutes; dstRtIdx++) {
-                Node[] dstRoute = routes[dstRtIdx];
-                float[] dstEdges = edges[dstRtIdx];
-                for (int srcPos = 1; srcPos < routes[srcRtIdx].length - 1; srcPos++) {
-                    // src node must not be a depot
-                    if (routes[srcRtIdx][srcPos].getSiteType() == SiteType.DEPOT)
-                        continue;
+                searchDirectedRoutePair(context, improvingSteps, srcRtIdx, dstRtIdx, maxSegmentLength, isInvertationActive);
+            }
+        }
+    }
 
-                    for (int dstPos = 1; dstPos < routes[dstRtIdx].length; dstPos++) {
-                        // src and dst must be different positions
-                        if (srcRtIdx == dstRtIdx && (srcPos == dstPos || dstPos - srcPos == 1)) {
-                            continue;
-                        }
+    /**
+     * Searches improving move steps from srcRtIdx to dstRtIdx (one direction).
+     * This method does NOT search the reverse direction.
+     */
+    public static void searchDirectedRoutePair(Solution solution, Queue<float[]> improvingSteps, int srcRtIdx, int dstRtIdx, int maxSegmentLength, boolean isInvertationActive) {
+        searchDirectedRoutePair(new RouteSearchContext(solution), improvingSteps, srcRtIdx, dstRtIdx, maxSegmentLength, isInvertationActive);
+    }
 
-                        for (int segmentLength = 0; segmentLength < maxSegmentLength; segmentLength++) {
-                            // src segment must not too big for src route
-                            if ((srcPos + segmentLength) > srcRoute.length - 2) {
-                                break;
-                            }
-                            // Dst must not lay in the segment or directly behind it (no-move)
-                            if (srcRoute == dstRoute && dstPos <= srcPos + segmentLength + 1 && dstPos >= srcPos) {
-                                break;
-                            }
+    public static void searchDirectedRoutePair(RouteSearchContext context, Queue<float[]> improvingSteps, int srcRtIdx, int dstRtIdx, int maxSegmentLength, boolean isInvertationActive) {
+        if (maxSegmentLength <= 0) return;
+        Node[][] routes = context.getRoutes();
+        Node[] srcRoute = routes[srcRtIdx];
+        Node[] dstRoute = routes[dstRtIdx];
+        if (srcRoute.length < 3 || dstRoute.length < 2) return;
 
-                            searchInRoutes(solution, srcRoute, dstRoute, srcEdges, dstEdges,
-                                    srcRtIdx, dstRtIdx, srcPos, dstPos, segmentLength, improvingSteps, isInvertationActive);
-                        }
+        Solution solution = context.getSolution();
+        float[] srcEdges = context.getOptimizationDistances(srcRtIdx);
+        float[] dstEdges = context.getOptimizationDistances(dstRtIdx);
+        for (int srcPos = 1; srcPos < srcRoute.length - 1; srcPos++) {
+            // src node must not be a depot
+            if (srcRoute[srcPos].getSiteType() == SiteType.DEPOT)
+                continue;
+
+            for (int dstPos = 1; dstPos < dstRoute.length; dstPos++) {
+                // src and dst must be different positions
+                if (srcRtIdx == dstRtIdx && (srcPos == dstPos || dstPos - srcPos == 1)) {
+                    continue;
+                }
+
+                for (int segmentLength = 0; segmentLength < maxSegmentLength; segmentLength++) {
+                    // src segment must not too big for src route
+                    if ((srcPos + segmentLength) > srcRoute.length - 2) {
+                        break;
                     }
+                    // Dst must not lay in the segment or directly behind it (no-move)
+                    if (srcRoute == dstRoute && dstPos <= srcPos + segmentLength + 1 && dstPos >= srcPos) {
+                        break;
+                    }
+
+                    searchInRoutes(solution, srcRoute, dstRoute, srcEdges, dstEdges,
+                            srcRtIdx, dstRtIdx, srcPos, dstPos, segmentLength, improvingSteps, isInvertationActive);
                 }
             }
         }

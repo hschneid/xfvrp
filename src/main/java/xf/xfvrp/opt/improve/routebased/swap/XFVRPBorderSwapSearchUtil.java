@@ -2,7 +2,7 @@ package xf.xfvrp.opt.improve.routebased.swap;
 
 import xf.xfvrp.base.Node;
 import xf.xfvrp.opt.Solution;
-import xf.xfvrp.opt.improve.routebased.RouteEdgeDistances;
+import xf.xfvrp.opt.improve.routebased.RouteSearchContext;
 
 import java.util.Queue;
 
@@ -19,80 +19,58 @@ public class XFVRPBorderSwapSearchUtil {
      * Searches all improving steps in search space for a VRP.
      */
     public static void search(Solution solution, Queue<float[]> improvingSteps, boolean isInvertActive) {
-        Node[][] routes = solution.getRoutes();
-        float[][] edges = RouteEdgeDistances.swapDistances(solution);
-
-        int nbrOfRoutes = routes.length;
+        RouteSearchContext context = new RouteSearchContext(solution);
+        int nbrOfRoutes = context.getRoutes().length;
         for (int aRtIdx = 0; aRtIdx < nbrOfRoutes; aRtIdx++) {
-            Node[] aRoute = routes[aRtIdx];
-            float[] aEdges = edges[aRtIdx];
             for (int bRtIdx = aRtIdx; bRtIdx < nbrOfRoutes; bRtIdx++) {
-                Node[] bRoute = routes[bRtIdx];
-                float[] bEdges = edges[bRtIdx];
+                searchRoutePair(context, improvingSteps, aRtIdx, bRtIdx, isInvertActive);
+            }
+        }
+    }
 
-                for (int aPos = 1; aPos < aRoute.length - 1; aPos++) {
-                    float oldPrefix = aEdges[0] + aEdges[aPos];
-                    float oldSuffix = aEdges[aPos - 1] + aEdges[aRoute.length - 2];
+    /**
+     * Searches improving border-swap steps between routes aRtIdx and bRtIdx.
+     */
+    public static void searchRoutePair(Solution solution, Queue<float[]> improvingSteps, int aRtIdx, int bRtIdx, boolean isInvertActive) {
+        searchRoutePair(new RouteSearchContext(solution), improvingSteps, aRtIdx, bRtIdx, isInvertActive);
+    }
 
-                    for (int bPos = 1; bPos < bRoute.length - 1; bPos++) {
-                        // aPos must not be identical to bPos
-                        if (aRtIdx == bRtIdx && aPos >= bPos) {
-                            continue;
-                        }
+    public static void searchRoutePair(RouteSearchContext context, Queue<float[]> improvingSteps, int aRtIdx, int bRtIdx, boolean isInvertActive) {
+        Node[][] routes = context.getRoutes();
+        Node[] aRoute = routes[aRtIdx];
+        Node[] bRoute = routes[bRtIdx];
+        if (aRoute.length < 3 || bRoute.length < 3) return;
 
-                        if(aRtIdx != bRtIdx) {
-                            // Both before the pointers
-                            XFVRPSwapSearchUtil.searchInRoutes(
-                                    solution,
-                                    aRoute, bRoute,
-                                    aEdges, bEdges, oldPrefix,
-                                    aRtIdx, bRtIdx,
-                                    1, aPos - 1,
-                                    1, bPos - 1,
-                                    improvingSteps,
-                                    isInvertActive
-                            );
+        Solution solution = context.getSolution();
+        float[] aEdges = context.getSwapDistances(aRtIdx);
+        float[] bEdges = context.getSwapDistances(bRtIdx);
+        for (int aPos = 1; aPos < aRoute.length - 1; aPos++) {
+            float oldPrefix = aEdges[0] + aEdges[aPos];
+            float oldSuffix = aEdges[aPos - 1] + aEdges[aRoute.length - 2];
 
-                            // Both A after and B before the pointers
-                            XFVRPSwapSearchUtil.searchInRoutes(
-                                    solution,
-                                    aRoute, bRoute,
-                                    aEdges, bEdges, oldSuffix,
-                                    aRtIdx, bRtIdx,
-                                    aPos, aRoute.length - aPos - 2,
-                                    1, bPos - 1,
-                                    improvingSteps,
-                                    isInvertActive
-                            );
-
-                            // Both after the pointers
-                            XFVRPSwapSearchUtil.searchInRoutes(
-                                    solution,
-                                    aRoute, bRoute,
-                                    aEdges, bEdges, oldSuffix,
-                                    aRtIdx, bRtIdx,
-                                    aPos, aRoute.length - aPos - 2,
-                                    bPos, bRoute.length - bPos - 2,
-                                    improvingSteps,
-                                    isInvertActive
-                            );
-
-                        }
-
-                        // Both A before and B after the pointers
-                        XFVRPSwapSearchUtil.searchInRoutes(
-                                solution,
-                                aRoute, bRoute,
-                                aEdges, bEdges, oldPrefix,
-                                aRtIdx, bRtIdx,
-                                1, aPos - 1,
-                                bPos, bRoute.length - bPos - 2,
-                                improvingSteps,
-                                isInvertActive
-                        );
-
-                    }
+            for (int bPos = 1; bPos < bRoute.length - 1; bPos++) {
+                // aPos must not be identical to bPos
+                if (aRtIdx == bRtIdx && aPos >= bPos) {
+                    continue;
                 }
+
+                if (aRtIdx != bRtIdx) {
+                    // Both before the pointers
+                    XFVRPSwapSearchUtil.searchInRoutes(solution, aRoute, bRoute, aEdges, bEdges, oldPrefix,
+                            aRtIdx, bRtIdx, 1, aPos - 1, 1, bPos - 1, improvingSteps, isInvertActive);
+
+                    // Both A after and B before the pointers
+                    XFVRPSwapSearchUtil.searchInRoutes(solution, aRoute, bRoute, aEdges, bEdges, oldSuffix,
+                            aRtIdx, bRtIdx, aPos, aRoute.length - aPos - 2, 1, bPos - 1, improvingSteps, isInvertActive);
+
+                    // Both after the pointers
+                    XFVRPSwapSearchUtil.searchInRoutes(solution, aRoute, bRoute, aEdges, bEdges, oldSuffix,
+                            aRtIdx, bRtIdx, aPos, aRoute.length - aPos - 2, bPos, bRoute.length - bPos - 2, improvingSteps, isInvertActive);
+                }
+
+                // Both A before and B after the pointers
+                XFVRPSwapSearchUtil.searchInRoutes(solution, aRoute, bRoute, aEdges, bEdges, oldPrefix,
+                        aRtIdx, bRtIdx, 1, aPos - 1, bPos, bRoute.length - bPos - 2, improvingSteps, isInvertActive);
             }
         }
     }

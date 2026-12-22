@@ -7,7 +7,7 @@ import util.instances.TestVehicle
 import util.instances.TestXFVRPModel
 import xf.xfvrp.base.*
 import xf.xfvrp.base.fleximport.CustomerData
-import xf.xfvrp.opt.improve.routebased.move.XFPDPMoveSearchUtil
+import xf.xfvrp.opt.improve.routebased.RouteSearchContext
 import xf.xfvrp.opt.improve.routebased.move.XFPDPSingleMove
 
 class XFPDPRelocateBaseSpec extends Specification {
@@ -22,22 +22,28 @@ class XFPDPRelocateBaseSpec extends Specification {
 	timeWindow: [[0,99],[2,99]]
 	).getNode()
 
-	def "Shipment positions"() {
+	def "Shipment delivery positions are refreshed for a new search pass"() {
 		def model = initScen()
 		def n = model.getNodes()
 
 		def sol = Helper.set(model, [nd, n[1], n[2], n[3], n[4], n[5], n[6], nd] as Node[])
 
 		when:
-		def result = XFPDPMoveSearchUtil.getShipmentPositions(sol.routes, sol.getModel())
-		
+		def context = new RouteSearchContext(sol)
+
 		then:
-		result[0][0] == 1
-		result[0][1] == 2
-		result[1][0] == 3
-		result[1][1] == 4
-		result[2][0] == 5
-		result[2][1] == 6
+		context.getDeliveryPosition(0) == 2
+		context.getDeliveryPosition(1) == 4
+		context.getDeliveryPosition(2) == 6
+
+		when:
+		sol.setRoute(0, [nd, n[3], n[4], n[1], n[2], n[5], n[6], nd] as Node[])
+		def updatedContext = new RouteSearchContext(sol)
+
+		then:
+		updatedContext.getDeliveryPosition(0) == 4
+		updatedContext.getDeliveryPosition(1) == 2
+		updatedContext.getDeliveryPosition(2) == 6
 	}
 	
 	def "Change"() {

@@ -3,6 +3,7 @@ package xf.xfvrp.opt.improve.routebased.move;
 import xf.xfvrp.base.Node;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.improve.routebased.RouteSearchContext;
 import xf.xfvrp.opt.improve.routebased.XFVRPOptImpBase;
 
 import java.util.PriorityQueue;
@@ -41,13 +42,24 @@ public class XFVRPSegmentMove extends XFVRPOptImpBase {
     }
 
     @Override
-    protected Queue<float[]> search(Solution solution) {
-        PriorityQueue<float[]> improvingSteps = new PriorityQueue<>(
-                (o1, o2) -> Float.compare(o2[0], o1[0])
-        );
-        XFVRPMoveSearchUtil.search(solution, improvingSteps, MAX_SEGMENT_LENGTH, IS_INVERT_ACTIVE);
+    protected void searchRoutePair(RouteSearchContext context, Queue<float[]> queue, int routeIdxA, int routeIdxB) {
+        XFVRPMoveSearchUtil.searchDirectedRoutePair(context, queue, routeIdxA, routeIdxB, MAX_SEGMENT_LENGTH, IS_INVERT_ACTIVE);
+        if (routeIdxA != routeIdxB) {
+            XFVRPMoveSearchUtil.searchDirectedRoutePair(context, queue, routeIdxB, routeIdxA, MAX_SEGMENT_LENGTH, IS_INVERT_ACTIVE);
+        }
+    }
 
-        return improvingSteps;
+    @Override
+    protected Queue<float[]> search(Solution solution) {
+        evaluateDirtyPairs(solution);
+        PriorityQueue<float[]> queue = new PriorityQueue<>((o1, o2) -> Float.compare(o2[0], o1[0]));
+        int nbrOfRoutes = solution.getRoutes().length;
+        for (int src = 0; src < nbrOfRoutes; src++) {
+            for (int dst = 0; dst < nbrOfRoutes; dst++) {
+                collectDirectedMoves(src, dst, queue);
+            }
+        }
+        return queue;
     }
 
     @Override

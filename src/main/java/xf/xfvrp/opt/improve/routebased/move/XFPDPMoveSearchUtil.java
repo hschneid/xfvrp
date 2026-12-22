@@ -4,7 +4,7 @@ import xf.xfvrp.base.Node;
 import xf.xfvrp.base.SiteType;
 import xf.xfvrp.base.XFVRPModel;
 import xf.xfvrp.opt.Solution;
-import xf.xfvrp.opt.improve.routebased.RouteEdgeDistances;
+import xf.xfvrp.opt.improve.routebased.RouteSearchContext;
 
 import java.util.Queue;
 
@@ -21,49 +21,54 @@ public class XFPDPMoveSearchUtil {
      * Searches all improving steps in search space for a PDP.
      */
     public static void search(Solution solution, Queue<float[]> improvingSteps) {
-        Node[][] routes = solution.getRoutes();
-        float[][] edges = RouteEdgeDistances.optimizationDistances(solution);
-
-        int nbrOfRoutes = routes.length;
-
-        int[][] shipmentPositions = getShipmentPositions(routes, solution.getModel());
-
+        RouteSearchContext context = new RouteSearchContext(solution);
+        int nbrOfRoutes = context.getRoutes().length;
         for (int srcRtIdx = 0; srcRtIdx < nbrOfRoutes; srcRtIdx++) {
-            Node[] srcRoute = routes[srcRtIdx];
-            float[] srcEdges = edges[srcRtIdx];
             for (int dstRtIdx = 0; dstRtIdx < nbrOfRoutes; dstRtIdx++) {
-                Node[] dstRoute = routes[dstRtIdx];
-                float[] dstEdges = edges[dstRtIdx];
-                for (int srcPos = 1; srcPos < routes[srcRtIdx].length - 1; srcPos++) {
-                    // src node must not be a depot
-                    if (routes[srcRtIdx][srcPos].getSiteType() != SiteType.CUSTOMER)
+                searchDirectedRoutePair(context, improvingSteps, srcRtIdx, dstRtIdx);
+            }
+        }
+    }
+
+    /**
+     * Searches improving PDP move steps from srcRtIdx to dstRtIdx (one direction).
+     */
+    public static void searchDirectedRoutePair(Solution solution, Queue<float[]> improvingSteps, int srcRtIdx, int dstRtIdx) {
+        searchDirectedRoutePair(new RouteSearchContext(solution), improvingSteps, srcRtIdx, dstRtIdx);
+    }
+
+    public static void searchDirectedRoutePair(RouteSearchContext context, Queue<float[]> improvingSteps, int srcRtIdx, int dstRtIdx) {
+        Node[][] routes = context.getRoutes();
+        Node[] srcRoute = routes[srcRtIdx];
+        Node[] dstRoute = routes[dstRtIdx];
+        if (srcRoute.length < 3 || dstRoute.length < 2) return;
+
+        Solution solution = context.getSolution();
+        float[] srcEdges = context.getOptimizationDistances(srcRtIdx);
+        float[] dstEdges = context.getOptimizationDistances(dstRtIdx);
+        for (int srcPos = 1; srcPos < srcRoute.length - 1; srcPos++) {
+            if (srcRoute[srcPos].getSiteType() != SiteType.CUSTOMER)
+                continue;
+
+            if (srcRoute[srcPos].getDemand()[0] < 0)
+                continue;
+
+            int srcDeliveryPos = context.getDeliveryPosition(srcRoute[srcPos].getShipmentIdx());
+
+            for (int dstPickupPos = 1; dstPickupPos < dstRoute.length; dstPickupPos++) {
+                for (int dstDeliveryPos = dstPickupPos; dstDeliveryPos < dstRoute.length; dstDeliveryPos++) {
+                    if (srcRtIdx == dstRtIdx && (srcPos == dstPickupPos || dstPickupPos - srcPos == 1)) {
                         continue;
-
-                    // Source node must be pickup
-                    if (routes[srcRtIdx][srcPos].getDemand()[0] < 0)
-                        continue;
-
-                    // srcB is dependent delivery to pickup srcA
-                    int srcDeliveryPos = shipmentPositions[routes[srcRtIdx][srcPos].getShipmentIdx()][1];
-
-                    for (int dstPickupPos = 1; dstPickupPos < routes[dstRtIdx].length; dstPickupPos++) {
-                        for (int dstDeliveryPos = dstPickupPos; dstDeliveryPos < routes[dstRtIdx].length; dstDeliveryPos++) {
-                            // src and dst must be different positions
-                            if (srcRtIdx == dstRtIdx && (srcPos == dstPickupPos || dstPickupPos - srcPos == 1)) {
-                                continue;
-                            }
-
-                            // Destination pointer must not be at Source pointer
-                            if (srcRoute == dstRoute &&
-                                    dstPickupPos - srcPos != 0 && dstPickupPos - srcPos != 1 &&
-                                    dstDeliveryPos - srcDeliveryPos != 0 && dstDeliveryPos - srcDeliveryPos != 1) {
-                                continue;
-                            }
-
-                            search(solution, srcRoute, dstRoute, srcEdges, dstEdges,
-                                    srcRtIdx, dstRtIdx, srcPos, srcDeliveryPos, dstPickupPos, dstDeliveryPos, improvingSteps);
-                        }
                     }
+
+                    if (srcRoute == dstRoute &&
+                            dstPickupPos - srcPos != 0 && dstPickupPos - srcPos != 1 &&
+                            dstDeliveryPos - srcDeliveryPos != 0 && dstDeliveryPos - srcDeliveryPos != 1) {
+                        continue;
+                    }
+
+                    search(solution, srcRoute, dstRoute, srcEdges, dstEdges,
+                            srcRtIdx, dstRtIdx, srcPos, srcDeliveryPos, dstPickupPos, dstDeliveryPos, improvingSteps);
                 }
             }
         }
@@ -134,22 +139,5 @@ public class XFPDPMoveSearchUtil {
 
         XFVRPMoveSearchUtil.addImprovingStep(solution, improvingSteps, -val, srcRtIdx, dstRtIdx,
                 srcPickupPos, srcDeliveryPos, dstPickupPos, dstDeliveryPos);
-    }
-
-    private static int[][] getShipmentPositions(Node[][] routes, XFVRPModel model) {
-        int[][] shipmentPairIdxArr = new int[model.getNbrOfShipments()][2];
-
-        for (int rt = routes.length - 1; rt >= 0; rt--) {
-            for (int pos = routes[rt].length - 2; pos >= 1; pos--) {
-                Node node = routes[rt][pos];
-                if (node.getSiteType() == SiteType.CUSTOMER) {
-                    int loadTypeIdx = (node.getDemand()[0] > 0) ? 0 : 1;
-
-                    shipmentPairIdxArr[node.getShipmentIdx()][loadTypeIdx] = pos;
-                }
-            }
-        }
-
-        return shipmentPairIdxArr;
     }
 }

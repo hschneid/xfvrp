@@ -29,20 +29,23 @@ public final class RouteEdgeDistances {
         XFVRPModel model = solution.getModel();
         Node[][] routes = solution.getRoutes();
         float[][] edges = new float[routes.length][];
-        // Moves can insert into an empty depot-to-depot route; swaps need an interior node.
-        int minRouteLength = forOptimization ? 2 : 3;
         for (int r = 0; r < routes.length; r++) {
-            Node[] route = routes[r];
-            if (route.length < minRouteLength) continue;
-
-            float[] distances = new float[route.length - 1];
-            for (int i = 0; i < distances.length; i++) {
-                distances[i] = forOptimization
-                        ? model.getDistanceForOptimization(route[i], route[i + 1])
-                        : model.getDistance(route[i], route[i + 1]);
-            }
-            edges[r] = distances;
+            edges[r] = forRoute(model, routes[r], forOptimization);
         }
         return edges;
+    }
+
+    static float[] forRoute(XFVRPModel model, Node[] route, boolean forOptimization) {
+        // Moves can insert into an empty depot-to-depot route; swaps need an interior node.
+        int minRouteLength = forOptimization ? 2 : 3;
+        if (route.length < minRouteLength) return null;
+
+        float[] distances = new float[route.length - 1];
+        for (int i = 0; i < distances.length; i++) {
+            distances[i] = forOptimization
+                    ? model.getDistanceForOptimization(route[i], route[i + 1])
+                    : model.getDistance(route[i], route[i + 1]);
+        }
+        return distances;
     }
 }
