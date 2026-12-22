@@ -7,6 +7,8 @@ import util.instances.TestVehicle
 import util.instances.TestXFVRPModel
 import xf.xfvrp.base.*
 import xf.xfvrp.base.fleximport.CustomerData
+import xf.xfvrp.opt.Solution
+import xf.xfvrp.opt.improve.routebased.RouteEdgeDistances
 import xf.xfvrp.opt.improve.routebased.move.XFPDPMoveSearchUtil
 import xf.xfvrp.opt.improve.routebased.move.XFPDPSingleMove
 
@@ -49,11 +51,10 @@ class XFPDPRelocateExtSpec extends Specification {
 		def n = model.getNodes()
 
 		def sol = Helper.set(model, [nd, n[3], n[4], n[1], n[2], nd] as Node[])
-		def route = sol.getRoutes()[0]
 		def queue = new PriorityQueue<float[]>({(o1, o2) -> Float.compare(o2[0], o1[0])})
 
 		when:
-		XFPDPMoveSearchUtil.search(sol, route, route, 0, 0, 3, 4, 1, 1, queue)
+		searchCandidate(sol, 3, 4, 1, 1, queue)
 
 		then:
 		queue.poll()[0] == 2
@@ -64,11 +65,10 @@ class XFPDPRelocateExtSpec extends Specification {
 		def n = model.getNodes()
 
 		def sol = Helper.set(model, [nd, n[3], n[1], n[4], n[2], nd] as Node[])
-		def route = sol.getRoutes()[0]
 		def queue = new PriorityQueue<float[]>({(o1, o2) -> Float.compare(o2[0], o1[0])})
 
 		when:
-		XFPDPMoveSearchUtil.search(sol, route, route, 0, 0, 2, 4, 1, 3, queue)
+		searchCandidate(sol, 2, 4, 1, 3, queue)
 
 		then:
 		queue.poll()[0] == 2
@@ -79,11 +79,10 @@ class XFPDPRelocateExtSpec extends Specification {
 		def n = model.getNodes()
 
 		def sol = Helper.set(model, [nd, n[3], n[1], n[4], n[2], nd] as Node[])
-		def route = sol.getRoutes()[0]
 		def queue = new PriorityQueue<float[]>({(o1, o2) -> Float.compare(o2[0], o1[0])})
 
 		when:
-		XFPDPMoveSearchUtil.search(sol, route, route, 0, 0, 1, 3, 4, 5, queue)
+		searchCandidate(sol, 1, 3, 4, 5, queue)
 
 		then:
 		queue.poll()[0] == 2
@@ -94,11 +93,10 @@ class XFPDPRelocateExtSpec extends Specification {
 		def n = model.getNodes()
 
 		def sol = Helper.set(model, [nd, n[1], n[2], n[3], n[4], nd] as Node[])
-		def route = sol.getRoutes()[0]
 		def queue = new PriorityQueue<float[]>()
 
 		when:
-		XFPDPMoveSearchUtil.search(sol, route, route, 0, 0, 3, 4, 1, 2, queue)
+		searchCandidate(sol, 3, 4, 1, 2, queue)
 
 		then:
 		queue.isEmpty()
@@ -109,11 +107,10 @@ class XFPDPRelocateExtSpec extends Specification {
 		def n = model.getNodes()
 
 		def sol = Helper.set(model, [nd, n[1], n[2], n[3], n[4], nd] as Node[])
-		def route = sol.getRoutes()[0]
 		def queue = new PriorityQueue<float[]>({(o1, o2) -> Float.compare(o2[0], o1[0])})
 
 		when:
-		XFPDPMoveSearchUtil.search(sol, route, route, 0, 0, 1, 2, 3, 3, queue)
+		searchCandidate(sol, 1, 2, 3, 3, queue)
 
 		then:
 		queue.size() == 0
@@ -124,16 +121,20 @@ class XFPDPRelocateExtSpec extends Specification {
 		def n = model.getNodes()
 
 		def sol = Helper.set(model, [nd, n[2], n[3], n[4], n[1], nd] as Node[])
-		def route = sol.getRoutes()[0]
 		def queue = new PriorityQueue<float[]>({(o1, o2) -> Float.compare(o2[0], o1[0])})
 
 		when:
-		XFPDPMoveSearchUtil.search(sol, route, route, 0, 0, 4, 1, 2, 2, queue)
+		searchCandidate(sol, 4, 1, 2, 2, queue)
 
 		then:
 		queue.size() == 0
 	}
 
+	private static void searchCandidate(Solution solution, int srcPickup, int srcDelivery, int dstPickup, int dstDelivery, Queue<float[]> queue) {
+		Node[] route = solution.getRoutes()[0]
+		float[] edges = RouteEdgeDistances.optimizationDistances(solution)[0]
+		XFPDPMoveSearchUtil.search(solution, route, route, edges, edges, 0, 0, srcPickup, srcDelivery, dstPickup, dstDelivery, queue)
+	}
 	XFVRPModel initScen() {
 		def v = new TestVehicle(name: "V1", capacity: [3, 3]).getVehicle()
 

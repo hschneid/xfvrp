@@ -34,7 +34,7 @@ class MDVRPTW_Cordeau extends Specification {
 
         float[] deviation = new float[4]
 
-        files = [files[0]]
+        //files = [files[0]]
         for (Path p : files) {
             def instanceName = p.fileName.toString().replace(".txt", "").toLowerCase()
             def bestResult = results.get(instanceName)
@@ -50,7 +50,7 @@ class MDVRPTW_Cordeau extends Specification {
 
             println instanceName + " " +
                     String.format("%.2f", report.getSummary().getDistance()) + " " +
-                    String.format("%.0f", report.getSummary().getNbrOfUsedVehicles()) + " " +
+                    String.format("%d", report.getSummary().getNbrOfUsedVehicles()) + " " +
                     String.format("%.2f", ((report.getSummary().getDistance() / bestResult[0] - 1) * 100)) + " " +
                     String.format("%.2f", ((report.getSummary().getNbrOfUsedVehicles() / bestResult[1] - 1) * 100)) + " " +
                     String.format("%.2f", time / 1000)
@@ -108,7 +108,7 @@ class MDVRPTW_Cordeau extends Specification {
         }
 
         xfvrp.addOptType(XFVRPOptTypes.FIRST_BEST)
-        // xfvrp.setNbrOfLoopsForILS(10)
+        //xfvrp.setNbrOfLoopsForILS(10)
         xfvrp.addOptType(XFVRPOptTypes.RELOCATE)
         xfvrp.addOptType(XFVRPOptTypes.PATH_RELOCATE)
         xfvrp.addOptType(XFVRPOptTypes.SWAPSEGMENT)
