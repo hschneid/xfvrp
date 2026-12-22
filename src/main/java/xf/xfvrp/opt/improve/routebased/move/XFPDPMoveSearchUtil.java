@@ -4,6 +4,7 @@ import xf.xfvrp.base.Node;
 import xf.xfvrp.base.SiteType;
 import xf.xfvrp.base.XFVRPModel;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.improve.routebased.RouteSearchContext;
 
 import java.util.Queue;
 
@@ -16,18 +17,15 @@ import java.util.Queue;
  **/
 public class XFPDPMoveSearchUtil {
 
-    private static final float EPSILON = 0.001f;
-
     /**
      * Searches all improving steps in search space for a PDP.
      */
     public static void search(Solution solution, Queue<float[]> improvingSteps) {
-        Node[][] routes = solution.getRoutes();
-
-        int nbrOfRoutes = routes.length;
+        RouteSearchContext context = new RouteSearchContext(solution);
+        int nbrOfRoutes = context.getRoutes().length;
         for (int srcRtIdx = 0; srcRtIdx < nbrOfRoutes; srcRtIdx++) {
             for (int dstRtIdx = 0; dstRtIdx < nbrOfRoutes; dstRtIdx++) {
-                searchDirectedRoutePair(solution, improvingSteps, srcRtIdx, dstRtIdx);
+                searchDirectedRoutePair(context, improvingSteps, srcRtIdx, dstRtIdx);
             }
         }
     }
@@ -36,12 +34,18 @@ public class XFPDPMoveSearchUtil {
      * Searches improving PDP move steps from srcRtIdx to dstRtIdx (one direction).
      */
     public static void searchDirectedRoutePair(Solution solution, Queue<float[]> improvingSteps, int srcRtIdx, int dstRtIdx) {
-        Node[][] routes = solution.getRoutes();
-        int[][] shipmentPositions = getShipmentPositions(routes, solution.getModel());
+        searchDirectedRoutePair(new RouteSearchContext(solution), improvingSteps, srcRtIdx, dstRtIdx);
+    }
 
+    public static void searchDirectedRoutePair(RouteSearchContext context, Queue<float[]> improvingSteps, int srcRtIdx, int dstRtIdx) {
+        Node[][] routes = context.getRoutes();
         Node[] srcRoute = routes[srcRtIdx];
         Node[] dstRoute = routes[dstRtIdx];
+        if (srcRoute.length < 3 || dstRoute.length < 2) return;
 
+        Solution solution = context.getSolution();
+        float[] srcEdges = context.getOptimizationDistances(srcRtIdx);
+        float[] dstEdges = context.getOptimizationDistances(dstRtIdx);
         for (int srcPos = 1; srcPos < srcRoute.length - 1; srcPos++) {
             if (srcRoute[srcPos].getSiteType() != SiteType.CUSTOMER)
                 continue;
@@ -49,7 +53,7 @@ public class XFPDPMoveSearchUtil {
             if (srcRoute[srcPos].getDemand()[0] < 0)
                 continue;
 
-            int srcDeliveryPos = shipmentPositions[srcRoute[srcPos].getShipmentIdx()][1];
+            int srcDeliveryPos = context.getDeliveryPosition(srcRoute[srcPos].getShipmentIdx());
 
             for (int dstPickupPos = 1; dstPickupPos < dstRoute.length; dstPickupPos++) {
                 for (int dstDeliveryPos = dstPickupPos; dstDeliveryPos < dstRoute.length; dstDeliveryPos++) {
@@ -63,7 +67,8 @@ public class XFPDPMoveSearchUtil {
                         continue;
                     }
 
-                    search(solution, srcRoute, dstRoute, srcRtIdx, dstRtIdx, srcPos, srcDeliveryPos, dstPickupPos, dstDeliveryPos, improvingSteps);
+                    search(solution, srcRoute, dstRoute, srcEdges, dstEdges,
+                            srcRtIdx, dstRtIdx, srcPos, srcDeliveryPos, dstPickupPos, dstDeliveryPos, improvingSteps);
                 }
             }
         }
@@ -73,6 +78,8 @@ public class XFPDPMoveSearchUtil {
             Solution solution,
             Node[] srcRoute,
             Node[] dstRoute,
+            float[] srcEdges,
+            float[] dstEdges,
             int srcRtIdx,
             int dstRtIdx,
             int srcPickupPos,
@@ -93,18 +100,18 @@ public class XFPDPMoveSearchUtil {
         //  - srcA und srcB werden mit dstA und dstB ineinander gewurschtelt
         //  - A und B liegen jetzt direkt nebeneinander
 
-        val -= model.getDistanceForOptimization(srcRoute[srcPickupPos - 1], srcRoute[srcPickupPos]);
-        val -= model.getDistanceForOptimization(srcRoute[srcPickupPos], srcRoute[srcPickupPos + 1]);
-        val -= model.getDistanceForOptimization(srcRoute[srcDeliveryPos], srcRoute[srcDeliveryPos + 1]);
+        val -= srcEdges[srcPickupPos - 1];
+        val -= srcEdges[srcPickupPos];
+        val -= srcEdges[srcDeliveryPos];
         // Wenn A und B nicht direkt nebeneinander liegen.
         if (srcDeliveryPos - srcPickupPos != 1)
-            val -= model.getDistanceForOptimization(srcRoute[srcDeliveryPos - 1], srcRoute[srcDeliveryPos]);
+            val -= srcEdges[srcDeliveryPos - 1];
         // Wenn A und B nicht direkt vor dstA weggeschoben werden
         if (srcRtIdx != dstRtIdx || (dstPickupPos - srcPickupPos != 1 && dstPickupPos - srcDeliveryPos != 1))
-            val -= model.getDistanceForOptimization(dstRoute[dstPickupPos - 1], dstRoute[dstPickupPos]);
+            val -= dstEdges[dstPickupPos - 1];
         // Wenn A und B nicht direkt vor dstB weggeschoben werden UND dstA und dstB nicht gleich sind
         if (srcRtIdx != dstRtIdx || (dstDeliveryPos - srcPickupPos != 1 && dstDeliveryPos - srcDeliveryPos != 1 && dstPickupPos != dstDeliveryPos))
-            val -= model.getDistanceForOptimization(dstRoute[dstDeliveryPos - 1], dstRoute[dstDeliveryPos]);
+            val -= dstEdges[dstDeliveryPos - 1];
 
         int offset = (srcRtIdx == dstRtIdx && (dstPickupPos - srcDeliveryPos == 1 || dstPickupPos - srcPickupPos == 1)) ?
                 (srcDeliveryPos - srcPickupPos == 1) ? 3 : 2
@@ -130,72 +137,7 @@ public class XFPDPMoveSearchUtil {
         if (srcDeliveryPos - srcPickupPos != 1 && !(dstPickupPos - srcDeliveryPos == 1 || (dstPickupPos - srcPickupPos == 1 && srcDeliveryPos - srcPickupPos == 1)))
             val += model.getDistanceForOptimization(srcRoute[srcDeliveryPos - 1], srcRoute[srcDeliveryPos + 1]);
 
-        addImprovingStep(solution, improvingSteps, -val, srcRtIdx, dstRtIdx, srcPickupPos, srcDeliveryPos, dstPickupPos, dstDeliveryPos, XFVRPMoveUtil.NO_OVERHANG);
-    }
-
-    private static void addImprovingStep(Solution solution, Queue<float[]> improvingSteps, float... newStep) {
-        // Check for nbr of routes
-        if (newStep[1] != newStep[2]) {
-            // Is destination route an overhang route? --> Penalty (val gets negative)
-            if (isDestinationOverhangRoute(solution, newStep) && !isSourceOverhangRoute(solution, newStep)) {
-                newStep[0] = -1;
-                newStep[7] = XFVRPMoveUtil.IS_OVERHANG;
-            }
-            // Is source an overhang and destination is not overhang --> Bonus
-            else if (isReduceOfOverhang(solution, newStep)) {
-                if (newStep[0] <= 0) {
-                    newStep[0] = (EPSILON * 2) + (-newStep[0] / 10000f);
-                    newStep[7] = XFVRPMoveUtil.IS_OVERHANG;
-                }
-            }
-        }
-
-        // Add only improving steps
-        if (newStep[0] > EPSILON) {
-            improvingSteps.add(newStep);
-        }
-    }
-
-    private static int[][] getShipmentPositions(Node[][] routes, XFVRPModel model) {
-        int[][] shipmentPairIdxArr = new int[model.getNbrOfShipments()][2];
-
-        for (int rt = routes.length - 1; rt >= 0; rt--) {
-            for (int pos = routes[rt].length - 2; pos >= 1; pos--) {
-                Node node = routes[rt][pos];
-                if (node.getSiteType() == SiteType.CUSTOMER) {
-                    int loadTypeIdx = (node.getDemand()[0] > 0) ? 0 : 1;
-
-                    shipmentPairIdxArr[node.getShipmentIdx()][loadTypeIdx] = pos;
-                }
-            }
-        }
-
-        return shipmentPairIdxArr;
-    }
-
-    /**
-     * In any case, if source route is overhang route
-     */
-    private static boolean isSourceOverhangRoute(Solution solution, float[] newStep) {
-        boolean[] isOverhang = solution.getOverhangRoutes();
-        return isOverhang[(int) newStep[1]];
-    }
-
-    /**
-     * In any case, if destination route is overhang route
-     */
-    private static boolean isDestinationOverhangRoute(Solution solution, float[] newStep) {
-        boolean[] isOverhang = solution.getOverhangRoutes();
-        return isOverhang[(int) newStep[2]];
-    }
-
-    /**
-     * If source route is overhang route, but destination is not, then it should get a bonus.
-     * <p>
-     * This counts for any move.
-     */
-    private static boolean isReduceOfOverhang(Solution solution, float[] newStep) {
-        boolean[] isOverhang = solution.getOverhangRoutes();
-        return isOverhang[(int) newStep[1]] && !isOverhang[(int) newStep[2]];
+        XFVRPMoveSearchUtil.addImprovingStep(solution, improvingSteps, -val, srcRtIdx, dstRtIdx,
+                srcPickupPos, srcDeliveryPos, dstPickupPos, dstDeliveryPos);
     }
 }

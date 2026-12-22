@@ -48,12 +48,12 @@ public abstract class XFVRPOptImpBase extends XFVRPOptBase {
      * For swap operators, this includes all swap configurations.
      * For mixed operators, this includes both moves and swaps.
      *
-     * @param solution the current solution
+     * @param context  the current solution and route data shared within this search pass
      * @param queue    the queue to add all improving moves to
      * @param routeIdxA first route index
      * @param routeIdxB second route index (may equal routeIdxA for intra-route search)
      */
-    protected abstract void searchRoutePair(Solution solution, Queue<float[]> queue, int routeIdxA, int routeIdxB);
+    protected abstract void searchRoutePair(RouteSearchContext context, Queue<float[]> queue, int routeIdxA, int routeIdxB);
 
     protected abstract Node[][] change(Solution solution, float[] changeParameter) throws XFVRPException;
 
@@ -62,13 +62,13 @@ public abstract class XFVRPOptImpBase extends XFVRPOptBase {
      * Clean pairs are skipped - their cached moves remain valid.
      */
     protected void evaluateDirtyPairs(Solution solution) {
-        Node[][] routes = solution.getRoutes();
-        int nbrOfRoutes = routes.length;
+        RouteSearchContext context = new RouteSearchContext(solution);
+        int nbrOfRoutes = context.getRoutes().length;
         for (int a = 0; a < nbrOfRoutes; a++) {
             for (int b = a; b < nbrOfRoutes; b++) {
                 if (searchCache.needsEvaluation(a, b)) {
                     ArrayDeque<float[]> pairQueue = new ArrayDeque<>();
-                    searchRoutePair(solution, pairQueue, a, b);
+                    searchRoutePair(context, pairQueue, a, b);
                     searchCache.setMoves(a, b, new ArrayList<>(pairQueue));
                 }
             }

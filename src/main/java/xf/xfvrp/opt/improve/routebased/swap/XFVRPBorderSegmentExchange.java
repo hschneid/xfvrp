@@ -3,6 +3,7 @@ package xf.xfvrp.opt.improve.routebased.swap;
 import xf.xfvrp.base.Node;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.improve.routebased.RouteSearchContext;
 import xf.xfvrp.opt.improve.routebased.XFVRPOptImpBase;
 import xf.xfvrp.opt.improve.routebased.move.XFVRPBorderMoveSearchUtil;
 import xf.xfvrp.opt.improve.routebased.move.XFVRPMoveUtil;
@@ -31,15 +32,15 @@ public class XFVRPBorderSegmentExchange extends XFVRPOptImpBase {
     private final boolean isInvertationActive = true;
 
     @Override
-    protected void searchRoutePair(Solution solution, Queue<float[]> queue, int routeIdxA, int routeIdxB) {
+    protected void searchRoutePair(RouteSearchContext context, Queue<float[]> queue, int routeIdxA, int routeIdxB) {
         // Border move search (both directions for inter-route)
-        XFVRPBorderMoveSearchUtil.searchDirectedRoutePair(solution, queue, routeIdxA, routeIdxB, isInvertationActive);
+        XFVRPBorderMoveSearchUtil.searchDirectedRoutePair(context, queue, routeIdxA, routeIdxB, isInvertationActive);
         if (routeIdxA != routeIdxB) {
-            XFVRPBorderMoveSearchUtil.searchDirectedRoutePair(solution, queue, routeIdxB, routeIdxA, isInvertationActive);
+            XFVRPBorderMoveSearchUtil.searchDirectedRoutePair(context, queue, routeIdxB, routeIdxA, isInvertationActive);
         }
 
         // Border swap search
-        XFVRPBorderSwapSearchUtil.searchRoutePair(solution, queue, routeIdxA, routeIdxB, isInvertationActive);
+        XFVRPBorderSwapSearchUtil.searchRoutePair(context, queue, routeIdxA, routeIdxB, isInvertationActive);
     }
 
     @Override

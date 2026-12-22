@@ -9,8 +9,12 @@ import xf.xfvrp.base.LoadType
 import xf.xfvrp.base.Node
 import xf.xfvrp.base.SiteType
 import xf.xfvrp.base.XFVRPModel
+import xf.xfvrp.opt.Solution
+import xf.xfvrp.opt.improve.routebased.move.XFVRPBorderMoveSearchUtil
 import xf.xfvrp.opt.improve.routebased.move.XFVRPSegmentMove
 import xf.xfvrp.opt.improve.routebased.move.XFVRPSingleMove
+import xf.xfvrp.opt.improve.routebased.swap.XFVRPBorderSegmentExchange
+import xf.xfvrp.opt.improve.routebased.swap.XFVRPBorderSwapSearchUtil
 import xf.xfvrp.opt.improve.routebased.swap.XFVRPSingleSwap
 
 /**
@@ -98,6 +102,50 @@ class SearchCacheIntegrationTest extends Specification {
         then:
         service.searchCache.isInitialized()
         service.searchCache.getChangedRoutes().size() > 0
+    }
+
+    def "Cached border exchange matches full search before and after a route changes"() {
+        given:
+        def model = createMultiRouteModel()
+        def n = model.getNodes()
+        def sol = Helper.setNoNorm(model,
+                [n[0], n[3], n[1], n[2], n[0], n[6], n[4], n[5], n[0], n[9], n[7], n[8], n[0]] as Node[])
+        def service = new XFVRPBorderSegmentExchange()
+
+        when:
+        def initialMoves = drain(service.search(sol))
+        def unchangedPair = service.searchCache.getMoves(0, 0)
+
+        then:
+        unchangedPair
+        initialMoves.any { it.size() == 8 }
+        initialMoves.any { it.size() == 9 }
+        initialMoves == fullBorderSearch(sol)
+
+        when:
+        sol.setRoute(1, [n[0], n[4], n[5], n[6], n[0]] as Node[])
+        service.searchCache.invalidateRoutes(1, 1)
+        def updatedMoves = drain(service.search(sol))
+
+        then:
+        service.searchCache.getMoves(0, 0).is(unchangedPair)
+        updatedMoves != initialMoves
+        updatedMoves == fullBorderSearch(sol)
+    }
+
+    private static List<List<Float>> fullBorderSearch(Solution solution) {
+        def queue = new PriorityQueue<float[]>((a, b) -> Float.compare(b[0], a[0]))
+        XFVRPBorderMoveSearchUtil.search(solution, queue, true)
+        XFVRPBorderSwapSearchUtil.search(solution, queue, true)
+        return drain(queue)
+    }
+
+    private static List<List<Float>> drain(Queue<float[]> queue) {
+        List<List<Float>> moves = []
+        while (!queue.isEmpty()) {
+            moves.add(queue.remove().toList())
+        }
+        return moves
     }
 
     def "Full execute with SingleMove produces valid result"() {

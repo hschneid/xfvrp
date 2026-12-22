@@ -3,6 +3,7 @@ package xf.xfvrp.opt.improve.routebased.swap;
 import xf.xfvrp.base.Node;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.improve.routebased.RouteSearchContext;
 import xf.xfvrp.opt.improve.routebased.XFVRPOptImpBase;
 
 import java.util.PriorityQueue;
@@ -31,8 +32,8 @@ public class XFVRPSegmentSwap extends XFVRPOptImpBase {
     private final int maxSegmentLength = 3;
 
     @Override
-    protected void searchRoutePair(Solution solution, Queue<float[]> queue, int routeIdxA, int routeIdxB) {
-        XFVRPSwapSearchUtil.searchRoutePair(solution, queue, routeIdxA, routeIdxB, maxSegmentLength, isSegmentLengthEqual, isInvertationActive);
+    protected void searchRoutePair(RouteSearchContext context, Queue<float[]> queue, int routeIdxA, int routeIdxB) {
+        XFVRPSwapSearchUtil.searchRoutePair(context, queue, routeIdxA, routeIdxB, maxSegmentLength, isSegmentLengthEqual, isInvertationActive);
     }
 
     @Override

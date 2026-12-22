@@ -283,6 +283,7 @@ Copyright (c) 2012-2026 Holger Schneider
 
 ### 11.7.0
 - Reduction of duplicate checks during neighborhood search with a cache. This improves speed by ca. 25%.
+- Small performance improvements in neighborhood evaluation code
 
 ### 11.6.1
 - Latest release

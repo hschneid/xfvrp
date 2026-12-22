@@ -3,6 +3,7 @@ package xf.xfvrp.opt.improve.routebased.swap;
 import xf.xfvrp.base.Node;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.improve.routebased.RouteSearchContext;
 import xf.xfvrp.opt.improve.routebased.XFVRPOptImpBase;
 import xf.xfvrp.opt.improve.routebased.move.XFVRPMoveSearchUtil;
 import xf.xfvrp.opt.improve.routebased.move.XFVRPMoveUtil;
@@ -33,15 +34,15 @@ public class XFVRPSegmentExchange extends XFVRPOptImpBase {
     private final int maxSegmentLength = 3;
 
     @Override
-    protected void searchRoutePair(Solution solution, Queue<float[]> queue, int routeIdxA, int routeIdxB) {
+    protected void searchRoutePair(RouteSearchContext context, Queue<float[]> queue, int routeIdxA, int routeIdxB) {
         // Move search (both directions for inter-route)
-        XFVRPMoveSearchUtil.searchDirectedRoutePair(solution, queue, routeIdxA, routeIdxB, maxSegmentLength, isInvertationActive);
+        XFVRPMoveSearchUtil.searchDirectedRoutePair(context, queue, routeIdxA, routeIdxB, maxSegmentLength, isInvertationActive);
         if (routeIdxA != routeIdxB) {
-            XFVRPMoveSearchUtil.searchDirectedRoutePair(solution, queue, routeIdxB, routeIdxA, maxSegmentLength, isInvertationActive);
+            XFVRPMoveSearchUtil.searchDirectedRoutePair(context, queue, routeIdxB, routeIdxA, maxSegmentLength, isInvertationActive);
         }
 
         // Swap search
-        XFVRPSwapSearchUtil.searchRoutePair(solution, queue, routeIdxA, routeIdxB, maxSegmentLength, isSegmentLengthEqual, isInvertationActive);
+        XFVRPSwapSearchUtil.searchRoutePair(context, queue, routeIdxA, routeIdxB, maxSegmentLength, isSegmentLengthEqual, isInvertationActive);
     }
 
     @Override

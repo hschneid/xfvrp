@@ -2,8 +2,8 @@ package xf.xfvrp.opt.improve.routebased.move;
 
 import xf.xfvrp.base.Node;
 import xf.xfvrp.base.SiteType;
-import xf.xfvrp.base.XFVRPModel;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.improve.routebased.RouteSearchContext;
 
 import java.util.Queue;
 
@@ -16,18 +16,15 @@ import java.util.Queue;
  **/
 public class XFVRPBorderMoveSearchUtil {
 
-    private static final float EPSILON = 0.001f;
-
     /**
      * Searches all improving steps in search space for a VRP.
      */
     public static void search(Solution solution, Queue<float[]> improvingSteps, boolean isInvertationActive) {
-        Node[][] routes = solution.getRoutes();
-
-        int nbrOfRoutes = routes.length;
+        RouteSearchContext context = new RouteSearchContext(solution);
+        int nbrOfRoutes = context.getRoutes().length;
         for (int srcRtIdx = 0; srcRtIdx < nbrOfRoutes; srcRtIdx++) {
             for (int dstRtIdx = 0; dstRtIdx < nbrOfRoutes; dstRtIdx++) {
-                searchDirectedRoutePair(solution, improvingSteps, srcRtIdx, dstRtIdx, isInvertationActive);
+                searchDirectedRoutePair(context, improvingSteps, srcRtIdx, dstRtIdx, isInvertationActive);
             }
         }
     }
@@ -36,139 +33,54 @@ public class XFVRPBorderMoveSearchUtil {
      * Searches improving border-move steps from srcRtIdx to dstRtIdx (one direction).
      */
     public static void searchDirectedRoutePair(Solution solution, Queue<float[]> improvingSteps, int srcRtIdx, int dstRtIdx, boolean isInvertationActive) {
-        Node[][] routes = solution.getRoutes();
-        Node[] srcRoute = routes[srcRtIdx];
-        if(srcRoute.length == 0)
-            return;
-        Node[] dstRoute = routes[dstRtIdx];
-        if(dstRoute.length == 0)
-            return;
+        searchDirectedRoutePair(new RouteSearchContext(solution), improvingSteps, srcRtIdx, dstRtIdx, isInvertationActive);
+    }
 
-        var sameRoute = srcRtIdx == dstRtIdx;
+    public static void searchDirectedRoutePair(RouteSearchContext context, Queue<float[]> improvingSteps, int srcRtIdx, int dstRtIdx, boolean isInvertationActive) {
+        Node[][] routes = context.getRoutes();
+        Node[] srcRoute = routes[srcRtIdx];
+        Node[] dstRoute = routes[dstRtIdx];
+        if (srcRoute.length < 3 || dstRoute.length < 2) return;
+
+        Solution solution = context.getSolution();
+        float[] srcEdges = context.getOptimizationDistances(srcRtIdx);
+        float[] dstEdges = context.getOptimizationDistances(dstRtIdx);
+        boolean sameRoute = srcRtIdx == dstRtIdx;
 
         for (int srcPos = 1; srcPos < srcRoute.length - 1; srcPos++) {
-            if(srcRoute[srcPos].getSiteType() == SiteType.DEPOT)
+            if (srcRoute[srcPos].getSiteType() == SiteType.DEPOT)
                 continue;
 
             // Move before SRC to start of DST
-            if(!sameRoute)
-                searchInRoutes(solution, srcRoute, dstRoute, srcRtIdx, dstRtIdx, 1, 1, srcPos - 1, improvingSteps, isInvertationActive);
+            if (!sameRoute)
+                searchInRoutes(solution, srcRoute, dstRoute, srcEdges, dstEdges,
+                        srcRtIdx, dstRtIdx, 1, 1, srcPos - 1, improvingSteps, isInvertationActive);
 
             // Move before SRC to end of DST
-            searchInRoutes(solution, srcRoute, dstRoute, srcRtIdx, dstRtIdx, 1, dstRoute.length - 1, srcPos - 1, improvingSteps, isInvertationActive);
+            searchInRoutes(solution, srcRoute, dstRoute, srcEdges, dstEdges,
+                    srcRtIdx, dstRtIdx, 1, dstRoute.length - 1, srcPos - 1, improvingSteps, isInvertationActive);
 
             // Move after SRC to start of DST
-            searchInRoutes(solution, srcRoute, dstRoute, srcRtIdx, dstRtIdx, srcPos, 1, srcRoute.length - srcPos - 2, improvingSteps, isInvertationActive);
+            searchInRoutes(solution, srcRoute, dstRoute, srcEdges, dstEdges,
+                    srcRtIdx, dstRtIdx, srcPos, 1, srcRoute.length - srcPos - 2, improvingSteps, isInvertationActive);
 
             // Move after SRC to end of DST
-            if(!sameRoute)
-                searchInRoutes(solution, srcRoute, dstRoute, srcRtIdx, dstRtIdx, srcPos, dstRoute.length - 1, srcRoute.length - srcPos - 2, improvingSteps, isInvertationActive);
+            if (!sameRoute)
+                searchInRoutes(solution, srcRoute, dstRoute, srcEdges, dstEdges,
+                        srcRtIdx, dstRtIdx, srcPos, dstRoute.length - 1, srcRoute.length - srcPos - 2, improvingSteps, isInvertationActive);
         }
     }
 
-    private static void searchInRoutes(Solution solution, Node[] srcRoute, Node[] dstRoute, int srcRtIdx, int dstRtIdx, int srcPos, int dstPos, int segmentLength, Queue<float[]> improvingSteps, boolean isInvertationActive) {
+    private static void searchInRoutes(Solution solution, Node[] srcRoute, Node[] dstRoute, float[] srcEdges, float[] dstEdges,
+                                       int srcRtIdx, int dstRtIdx, int srcPos, int dstPos, int segmentLength, Queue<float[]> improvingSteps, boolean isInvertationActive) {
         // Prevent Non-sense move
-        if(srcRtIdx == dstRtIdx && dstPos - (srcPos + segmentLength) == 1)
+        if (srcRtIdx == dstRtIdx && dstPos - (srcPos + segmentLength) == 1)
             return;
 
-        if(srcRtIdx == dstRtIdx && srcPos == dstPos)
+        if (srcRtIdx == dstRtIdx && srcPos == dstPos)
             return;
 
-        // dstPos is directly before src
-        if (srcRtIdx == dstRtIdx && srcPos - dstPos == 1) {
-            searchWithDstBefore(solution, srcRoute, srcRtIdx, dstRtIdx, srcPos, dstPos, segmentLength, improvingSteps, isInvertationActive);
-        } else {
-            searchNormal(solution, srcRoute, dstRoute, srcRtIdx, dstRtIdx, srcPos, dstPos, segmentLength, improvingSteps, isInvertationActive);
-        }
-    }
-
-    private static void searchNormal(Solution solution, Node[] srcRoute, Node[] dstRoute, int srcRtIdx, int dstRtIdx, int srcPos, int dstPos, int segmentLength, Queue<float[]> improvingSteps, boolean isInvertationActive) {
-        XFVRPModel model = solution.getModel();
-        float old = model.getDistanceForOptimization(srcRoute[srcPos - 1], srcRoute[srcPos]) +
-                model.getDistanceForOptimization(srcRoute[srcPos + segmentLength], srcRoute[srcPos + segmentLength + 1]) +
-                model.getDistanceForOptimization(dstRoute[dstPos - 1], dstRoute[dstPos]);
-
-        // No invert
-        float val =
-                old -
-                        (model.getDistanceForOptimization(srcRoute[srcPos - 1], srcRoute[srcPos + segmentLength + 1]) +
-                                model.getDistanceForOptimization(dstRoute[dstPos - 1], srcRoute[srcPos]) +
-                                model.getDistanceForOptimization(srcRoute[srcPos + segmentLength], dstRoute[dstPos]));
-        addImprovingStep(solution, improvingSteps, val, srcRtIdx, dstRtIdx, srcPos, dstPos, segmentLength, XFVRPMoveUtil.NO_INVERT, XFVRPMoveUtil.NO_OVERHANG);
-
-        // with invert
-        if (isInvertationActive && segmentLength > 0) {
-            val =
-                    old -
-                            (model.getDistanceForOptimization(srcRoute[srcPos - 1], srcRoute[srcPos + segmentLength + 1]) +
-                                    model.getDistanceForOptimization(dstRoute[dstPos - 1], srcRoute[srcPos + segmentLength]) +
-                                    model.getDistanceForOptimization(srcRoute[srcPos], dstRoute[dstPos]));
-            addImprovingStep(solution, improvingSteps, val, srcRtIdx, dstRtIdx, srcPos, dstPos, segmentLength, XFVRPMoveUtil.INVERT, XFVRPMoveUtil.NO_OVERHANG);
-        }
-    }
-
-    private static void searchWithDstBefore(Solution solution, Node[] route, int srcRtIdx, int dstRtIdx, int srcPos, int dstPos, int segmentLength, Queue<float[]> improvingSteps, boolean isInvertationActive) {
-        XFVRPModel model = solution.getModel();
-        float old =
-                model.getDistanceForOptimization(route[dstPos - 1], route[dstPos]) +
-                        model.getDistanceForOptimization(route[dstPos], route[srcPos]) +
-                        model.getDistanceForOptimization(route[srcPos + segmentLength], route[srcPos + segmentLength + 1]);
-
-        // No invert
-        float val =
-                old -
-                        (model.getDistanceForOptimization(route[dstPos - 1], route[srcPos]) +
-                                model.getDistanceForOptimization(route[srcPos + segmentLength], route[dstPos]) +
-                                model.getDistanceForOptimization(route[dstPos], route[srcPos + segmentLength + 1]));
-
-        addImprovingStep(solution, improvingSteps, val, srcRtIdx, dstRtIdx, srcPos, dstPos, segmentLength, XFVRPMoveUtil.NO_INVERT, XFVRPMoveUtil.NO_OVERHANG);
-
-        // with invert
-        if (isInvertationActive && segmentLength > 0) {
-            val =
-                    old -
-                            (model.getDistanceForOptimization(route[dstPos - 1], route[srcPos + segmentLength]) +
-                                    model.getDistanceForOptimization(route[srcPos], route[dstPos]) +
-                                    model.getDistanceForOptimization(route[dstPos], route[srcPos + segmentLength + 1]));
-            addImprovingStep(solution, improvingSteps, val, srcRtIdx, dstRtIdx, srcPos, dstPos, segmentLength, XFVRPMoveUtil.INVERT, XFVRPMoveUtil.NO_OVERHANG);
-        }
-    }
-
-    private static void addImprovingStep(Solution solution, Queue<float[]> improvingSteps, float... newStep) {
-        // Check for nbr of routes
-        if (newStep[1] != newStep[2]) {
-            // Is destination route an overhang route? --> Penalty (val gets negative)
-            if (isDestinationOverhangRoute(solution, newStep) && !isSourceOverhangRoute(solution, newStep)) {
-                newStep[0] = -1;
-                newStep[7] = XFVRPMoveUtil.IS_OVERHANG;
-            }
-            // Is source an overhang and destination is not overhang --> Bonus
-            else if (isReduceOfOverhang(solution, newStep)) {
-                if (newStep[0] <= 0) {
-                    newStep[0] = (EPSILON * 2) + (-newStep[0] / 10000f);
-                    newStep[7] = XFVRPMoveUtil.IS_OVERHANG;
-                }
-            }
-        }
-
-        // Add only improving steps
-        if (newStep[0] > EPSILON) {
-            improvingSteps.add(newStep);
-        }
-    }
-
-    private static boolean isSourceOverhangRoute(Solution solution, float[] newStep) {
-        boolean[] isOverhang = solution.getOverhangRoutes();
-        return isOverhang[(int) newStep[1]];
-    }
-
-    private static boolean isDestinationOverhangRoute(Solution solution, float[] newStep) {
-        boolean[] isOverhang = solution.getOverhangRoutes();
-        return isOverhang[(int) newStep[2]];
-    }
-
-    private static boolean isReduceOfOverhang(Solution solution, float[] newStep) {
-        boolean[] isOverhang = solution.getOverhangRoutes();
-        return isOverhang[(int) newStep[1]] && !isOverhang[(int) newStep[2]];
+        XFVRPMoveSearchUtil.searchInRoutes(solution, srcRoute, dstRoute, srcEdges, dstEdges,
+                srcRtIdx, dstRtIdx, srcPos, dstPos, segmentLength, improvingSteps, isInvertationActive);
     }
 }

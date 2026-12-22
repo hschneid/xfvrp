@@ -3,6 +3,7 @@ package xf.xfvrp.opt.improve.routebased.move;
 import xf.xfvrp.base.Node;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.improve.routebased.RouteSearchContext;
 import xf.xfvrp.opt.improve.routebased.XFVRPOptImpBase;
 
 import java.util.PriorityQueue;
@@ -41,10 +42,10 @@ public class XFVRPSegmentMove extends XFVRPOptImpBase {
     }
 
     @Override
-    protected void searchRoutePair(Solution solution, Queue<float[]> queue, int routeIdxA, int routeIdxB) {
-        XFVRPMoveSearchUtil.searchDirectedRoutePair(solution, queue, routeIdxA, routeIdxB, MAX_SEGMENT_LENGTH, IS_INVERT_ACTIVE);
+    protected void searchRoutePair(RouteSearchContext context, Queue<float[]> queue, int routeIdxA, int routeIdxB) {
+        XFVRPMoveSearchUtil.searchDirectedRoutePair(context, queue, routeIdxA, routeIdxB, MAX_SEGMENT_LENGTH, IS_INVERT_ACTIVE);
         if (routeIdxA != routeIdxB) {
-            XFVRPMoveSearchUtil.searchDirectedRoutePair(solution, queue, routeIdxB, routeIdxA, MAX_SEGMENT_LENGTH, IS_INVERT_ACTIVE);
+            XFVRPMoveSearchUtil.searchDirectedRoutePair(context, queue, routeIdxB, routeIdxA, MAX_SEGMENT_LENGTH, IS_INVERT_ACTIVE);
         }
     }
 

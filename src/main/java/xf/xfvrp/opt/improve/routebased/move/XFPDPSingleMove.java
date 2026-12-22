@@ -3,6 +3,7 @@ package xf.xfvrp.opt.improve.routebased.move;
 import xf.xfvrp.base.Node;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.improve.routebased.RouteSearchContext;
 import xf.xfvrp.opt.improve.routebased.XFVRPOptImpBase;
 
 import java.util.PriorityQueue;
@@ -24,10 +25,10 @@ import java.util.Queue;
 public class XFPDPSingleMove extends XFVRPOptImpBase {
 
     @Override
-    protected void searchRoutePair(Solution solution, Queue<float[]> queue, int routeIdxA, int routeIdxB) {
-        XFPDPMoveSearchUtil.searchDirectedRoutePair(solution, queue, routeIdxA, routeIdxB);
+    protected void searchRoutePair(RouteSearchContext context, Queue<float[]> queue, int routeIdxA, int routeIdxB) {
+        XFPDPMoveSearchUtil.searchDirectedRoutePair(context, queue, routeIdxA, routeIdxB);
         if (routeIdxA != routeIdxB) {
-            XFPDPMoveSearchUtil.searchDirectedRoutePair(solution, queue, routeIdxB, routeIdxA);
+            XFPDPMoveSearchUtil.searchDirectedRoutePair(context, queue, routeIdxB, routeIdxA);
         }
     }
 

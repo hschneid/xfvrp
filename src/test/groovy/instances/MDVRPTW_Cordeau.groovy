@@ -108,7 +108,7 @@ class MDVRPTW_Cordeau extends Specification {
         }
 
         xfvrp.addOptType(XFVRPOptTypes.FIRST_BEST)
-        // xfvrp.setNbrOfLoopsForILS(10)
+        //xfvrp.setNbrOfLoopsForILS(10)
         xfvrp.addOptType(XFVRPOptTypes.RELOCATE)
         xfvrp.addOptType(XFVRPOptTypes.PATH_RELOCATE)
         xfvrp.addOptType(XFVRPOptTypes.SWAPSEGMENT)
