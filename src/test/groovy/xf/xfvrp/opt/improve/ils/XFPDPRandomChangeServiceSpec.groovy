@@ -181,6 +181,58 @@ class XFPDPRandomChangeServiceSpec extends Specification {
 		choice.dstPickPos == 4
 	}
 
+	def "Choose Dst Pickup - skip source route with only one shipment"() {
+		given:
+		def model = initBase([0, 0, 0, 0] as int[], [0, 0, 0, 0] as int[])
+		def n = model.nodes
+		def sol = Helper.set(model, [nd, n[2], n[3], nd] as Node[])
+		def emptyRouteIdx = sol.routes.findIndexOf { it.length == 2 }
+		def choice = new Choice(srcRouteIdx: 0, srcPickPos: 1, srcDeliPos: 2)
+		def draws = [0, emptyRouteIdx].iterator()
+		random.nextInt(_) >> { int bound ->
+			assert draws.hasNext()
+			int draw = draws.next()
+			assert draw < bound
+			return draw
+		}
+
+		when:
+		def chosen = service.chooseDstPickup(choice, sol)
+
+		then:
+		chosen
+		choice.dstRouteIdx == emptyRouteIdx
+		choice.dstPickPos == 1
+	}
+
+	def "Choose Dst Delivery - another route can use the same position as source"() {
+		given:
+		def model = initBase([0, 0, 0, 0] as int[], [0, 0, 0, 0] as int[])
+		def n = model.nodes
+		def sol = Helper.set(model, [nd, n[2], n[3], nd, n[4], n[5], nd] as Node[])
+		def choice = new Choice(srcRouteIdx: 0, srcPickPos: 1, srcDeliPos: 2, dstRouteIdx: 1, dstPickPos: 1)
+		random.nextInt(_) >>> [1, 2]
+
+		when:
+		def chosen = service.chooseDstDelivery(choice, sol)
+
+		then:
+		chosen
+		choice.dstDeliPos == 2
+	}
+
+	def "Choose Dst Delivery - discard candidate when retries find no valid position"() {
+		given:
+		def model = initBase([0, 0, 0, 0] as int[], [0, 0, 0, 0] as int[])
+		def n = model.nodes
+		def sol = Helper.set(model, [nd, n[2], n[3], n[4], n[5], nd] as Node[])
+		def choice = new Choice(srcRouteIdx: 0, srcPickPos: 1, srcDeliPos: 2, dstRouteIdx: 0, dstPickPos: 4)
+		random.nextInt(_) >> 0
+
+		expect:
+		!service.chooseDstDelivery(choice, sol)
+	}
+
 	def "Choose Dst Delivery - Simple okay"() {
 		def model = initBase([0, 0, 0, 0] as int[], [0, 0, 0, 0] as int[])
 		def n = model.getNodes()

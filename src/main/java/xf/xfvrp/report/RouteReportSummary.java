@@ -81,7 +81,8 @@ public class RouteReportSummary {
 			} else if (e.getSiteType() == SiteType.CUSTOMER) {
 				context.getAmountsOfRoute()[i].addAmount(e.getAmounts(), e.getLoadType());
 				if(e.getLoadType() == LoadType.PICKUP) pickups[i] += e.getAmounts()[i];
-				if(e.getLoadType() == LoadType.DELIVERY) deliveries[i] += e.getAmounts()[i];
+				if(e.getLoadType() == LoadType.DELIVERY)
+					deliveries[i] += context.getModel().getParameter().isWithPDP() ? -e.getAmounts()[i] : e.getAmounts()[i];
 			}
 			overloads[i] = context.getAmountsOfRoute()[i].checkCapacity(vehicle.getCapacity());
 		}

@@ -36,10 +36,12 @@ public class RouteInfoBuilder {
             case REPLENISH:
                 beginNewInfo(node, routeInfoPerCompartment, routeInfos, context);
                 break;
-            case CUSTOMER: {
-                updateInfo(node, routeInfoPerCompartment);
+            case CUSTOMER:
+                // In PDP, all loading and unloading takes place at the shipment's stops.
+                if (!context.getModel().getParameter().isWithPDP()) {
+                    updateInfo(node, routeInfoPerCompartment);
+                }
                 break;
-            }
             default: {
                 throw new XFVRPException(XFVRPExceptionType.ILLEGAL_ARGUMENT, "Found unexpected site type (" + node.getSiteType().toString() + ")");
             }

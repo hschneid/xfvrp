@@ -6,6 +6,7 @@ import util.instances.TestNode
 import util.instances.TestVehicle
 import util.instances.TestXFVRPModel
 import xf.xfvrp.base.*
+import xf.xfvrp.report.build.ReportBuilder
 
 class EvaluationServiceCapacitySpec extends Specification {
 
@@ -163,6 +164,37 @@ class EvaluationServiceCapacitySpec extends Specification {
 		result != null
 		result.getPenalty() > 0
 		Math.abs(result.getCost() - 4.828) < 0.01
+	}
+
+	def "PDP measures peak load without depot preload: #order"() {
+		given:
+		def vehicle = new TestVehicle(name: 'V', capacity: [10]).getVehicle()
+		def parameter = new XFVRPParameter()
+		parameter.setWithPDP(true)
+		def depot = new TestNode(externID: 'DEP', siteType: SiteType.DEPOT, demand: [0]).getNode()
+		def customers = [7, -7, 7, -7].withIndex().collect { demand, idx ->
+			new TestNode(globalIdx: idx + 1, externID: "${idx + 1}", xlong: idx + 1,
+					demand: [demand], loadType: demand > 0 ? LoadType.PICKUP : LoadType.DELIVERY,
+					shipID: "${idx.intdiv(2)}", shipmentIdx: idx.intdiv(2)).getNode()
+		}
+		def model = TestXFVRPModel.get([depot] + customers, vehicle, parameter)
+		def solution = Helper.set(model, ([depot] + order.collect { customers[it] } + [depot]) as Node[])
+
+		when:
+		def quality = service.check(solution)
+		def route = new ReportBuilder().getReport(solution).routes[0]
+
+		then:
+		quality.penalty == overload
+		route.events.first().amounts[0] == 0
+		route.summary.overloads[0] == overload
+		route.summary.pickups[0] == 14
+		route.summary.deliveries[0] == 14
+
+		where:
+		order        | overload
+		[0, 1, 2, 3] | 0
+		[0, 2, 1, 3] | 4
 	}
 
 	def "Replenish - homogenus - all clear"() {
