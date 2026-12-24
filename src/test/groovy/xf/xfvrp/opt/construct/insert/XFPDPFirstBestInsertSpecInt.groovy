@@ -2,6 +2,7 @@ package xf.xfvrp.opt.construct.insert
 
 import spock.lang.Specification
 import xf.xfvrp.XFVRP
+import xf.xfvrp.base.HubType
 import xf.xfvrp.base.LoadType
 import xf.xfvrp.base.metric.EucledianMetric
 import xf.xfvrp.opt.XFVRPOptTypes
@@ -9,6 +10,27 @@ import xf.xfvrp.opt.XFVRPOptTypes
 class XFPDPFirstBestInsertSpecInt extends Specification {
 
 	def rand = new Random(1234)
+
+	def "A transshipment candidate is not treated as a PDP shipment endpoint"() {
+		given:
+		def vrp = new XFVRP()
+		vrp.setMetric(new EucledianMetric())
+		vrp.parameters.setWithPDP(true)
+		vrp.addDepot().setExternID('D')
+		vrp.addHub().setExternID('H').setHubType(HubType.TRANSSHIPMENT)
+		vrp.addCustomer().setExternID('P').setXlong(1).setShipID('S').setLoadType(LoadType.PICKUP).setDemand(1)
+		vrp.addCustomer().setExternID('Z').setXlong(2).setShipID('S').setLoadType(LoadType.DELIVERY).setDemand(-1)
+		vrp.addVehicle().setName('V').setCapacity([1] as float[])
+
+		when:
+		vrp.executeRoutePlanning()
+		def report = vrp.report
+
+		then:
+		report.routes.size() == 1
+		report.routes[0].events*.ID == ['D', 'P', 'Z', 'D']
+		report.model.nodes.find { it.externID == 'H' }.hubType == HubType.TRANSSHIPMENT
+	}
 
 	def "bigger FIRST_BEST test"() {
 		XFVRP v = new XFVRP()

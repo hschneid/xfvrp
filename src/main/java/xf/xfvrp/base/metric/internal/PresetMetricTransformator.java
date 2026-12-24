@@ -98,7 +98,7 @@ public class PresetMetricTransformator {
         ListMap<Integer, Integer> blockIdxMap = ListMap.create();
         for (int i = 0; i < nodes.length; i++) {
             if (nodes[i].getSiteType() == SiteType.DEPOT ||
-                    nodes[i].getSiteType() == SiteType.REPLENISH)
+                    nodes[i].getSiteType() == SiteType.HUB)
                 continue;
 
             blockIdxMap.put(nodes[i].getPresetBlockIdx(), i);

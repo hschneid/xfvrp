@@ -143,6 +143,7 @@ public abstract class XFVRPOptImpBase extends XFVRPOptBase {
      */
     protected abstract Queue<float[]> search(Solution solution);
 
+    /** Improves routes with stable slot indices during the search and compacts the returned result. */
     @Override
     public Solution execute(Solution solution) throws XFVRPException {
         Quality bestResult = check(solution);
@@ -170,9 +171,7 @@ public abstract class XFVRPOptImpBase extends XFVRPOptBase {
             updateCacheAfterNormalization(solution, oldRouteIds, oldOverhang, oldNbrOfRoutes);
         }
 
-        NormalizeSolutionService.normalizeRouteWithCleanup(solution);
-
-        return solution;
+        return NormalizeSolutionService.finishOptimization(solution);
     }
 
     /**

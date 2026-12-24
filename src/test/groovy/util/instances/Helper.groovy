@@ -24,7 +24,7 @@ class Helper {
         )
         modelNodes.addAll(Arrays.asList(nodes)
                 .stream()
-                .filter({f -> f.siteType == SiteType.REPLENISH})
+                .filter({f -> f.siteType == SiteType.HUB})
                 .sorted(Comparator.comparing({Node n -> n.externID}))
                 .distinct()
                 .collect(Collectors.toList())

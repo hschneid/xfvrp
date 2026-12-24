@@ -2,7 +2,6 @@ package xf.xfvrp.opt.evaluation;
 
 import xf.xfvrp.base.LoadType;
 import xf.xfvrp.base.Node;
-import xf.xfvrp.base.SiteType;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.exception.XFVRPExceptionType;
 
@@ -33,8 +32,12 @@ public class RouteInfoBuilder {
     private static void createRouteInfo(Node node, RouteInfo[] routeInfoPerCompartment, Map<Node, RouteInfo[]> routeInfos, Context context) throws XFVRPException {
         switch (node.getSiteType()) {
             case DEPOT:
-            case REPLENISH:
                 beginNewInfo(node, routeInfoPerCompartment, routeInfos, context);
+                break;
+            case HUB:
+                if (node.isReplenishHub()) {
+                    beginNewInfo(node, routeInfoPerCompartment, routeInfos, context);
+                }
                 break;
             case CUSTOMER:
                 // In PDP, all loading and unloading takes place at the shipment's stops.
@@ -48,10 +51,11 @@ public class RouteInfoBuilder {
         }
     }
 
+    /** Closes the previous load segment and starts a new one for compartments served at this site. */
     private static void beginNewInfo(Node node, RouteInfo[] routeInfoPerCompartment, Map<Node, RouteInfo[]> routeInfos, Context context) {
         for (int compartmentIdx = node.getDemand().length - 1; compartmentIdx >= 0; compartmentIdx--) {
             // Compartments without replenishment
-            if (node.getSiteType() == SiteType.REPLENISH && !context.getModel().getCompartments()[compartmentIdx].isReplenished()) {
+            if (node.isReplenishHub() && !context.getModel().getCompartments()[compartmentIdx].isReplenished()) {
                 continue;
             }
 

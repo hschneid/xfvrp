@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
  **/
 public class PDPInitialSolutionBuilder {
 
+    /** Creates initial routes for customer shipment pairs, excluding depots and hubs as endpoints. */
     public Solution build(XFVRPModel model) {
         Map<Integer, Node[]> shipments = getValidNodes(model);
 
@@ -60,7 +61,7 @@ public class PDPInitialSolutionBuilder {
 
     private Map<Integer, Node[]> getValidNodes(XFVRPModel model) {
         // Collect pairs of nodes of pickup and delivery (i.e. shipments)
-        return Arrays.stream(model.getNodes())
+        return Arrays.stream(model.getCustomerNodes())
                 .collect(Collectors.groupingBy(Node::getShipmentIdx))
                 .values()
                 .stream()

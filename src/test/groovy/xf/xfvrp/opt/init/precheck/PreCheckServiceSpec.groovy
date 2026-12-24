@@ -3,6 +3,7 @@ package xf.xfvrp.opt.init.precheck
 import spock.lang.Specification
 import util.instances.TestNode
 import util.instances.TestVehicle
+import xf.xfvrp.base.HubType
 import xf.xfvrp.base.Node
 import xf.xfvrp.base.SiteType
 import xf.xfvrp.base.XFVRPParameter
@@ -14,7 +15,7 @@ class PreCheckServiceSpec extends Specification {
 	def veh = new TestVehicle(name: "V1").getVehicle()
 	def nd = new TestNode(externID: "nd").getNode()
 	def nd2 = new TestNode(externID: "nd2").getNode()
-	def nr = new TestNode(externID: "nr", siteType: SiteType.REPLENISH).getNode()
+	def nr = new TestNode(externID: "nr", siteType: SiteType.HUB, hubType: HubType.REPLENISH).getNode()
 	def n1 = new TestNode(externID: "n1", demand: [10, 10]).getNode()
 	def n2 = new TestNode(externID: "n2", demand: [13, 13]).getNode()
 	def n3 = new TestNode(externID: "n3", demand: [11, 11]).getNode()

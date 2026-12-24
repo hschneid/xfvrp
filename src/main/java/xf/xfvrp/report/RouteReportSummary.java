@@ -1,6 +1,7 @@
 package xf.xfvrp.report;
 
 import util.ArrayUtil;
+import xf.xfvrp.base.HubType;
 import xf.xfvrp.base.LoadType;
 import xf.xfvrp.base.SiteType;
 import xf.xfvrp.base.Vehicle;
@@ -64,9 +65,8 @@ public class RouteReportSummary {
 	}
 
 	/**
-	 * Adds an event to the summary object.
-	 * <p>
-	 * The aggregation of KPIs is done in this method.
+	 * Adds an event to the route totals. Customer events change the reported customer
+	 * amounts, and only replenish hubs reset the eligible vehicle compartments.
 	 */
 	public void add(Event e, Context context) {
 		distance += e.getDistance();
@@ -76,7 +76,7 @@ public class RouteReportSummary {
 		nbrOfEvents++;
 
 		for (int i = 0; i < context.getAmountsOfRoute().length; i++) {
-			if (e.getSiteType() == SiteType.REPLENISH) {
+			if (e.getHubType() == HubType.REPLENISH) {
 				context.getAmountsOfRoute()[i].replenish();
 			} else if (e.getSiteType() == SiteType.CUSTOMER) {
 				context.getAmountsOfRoute()[i].addAmount(e.getAmounts(), e.getLoadType());

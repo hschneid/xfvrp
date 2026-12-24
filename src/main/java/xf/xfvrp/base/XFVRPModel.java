@@ -25,7 +25,7 @@ import java.util.Arrays;
 public class XFVRPModel {
 
 	protected final int nbrOfDepots;
-	protected final int nbrOfReplenish;
+	private final int nbrOfHubs;
 	protected final int nbrOfShipments;
 
 	protected final Node[] nodes;
@@ -44,7 +44,7 @@ public class XFVRPModel {
 	
 	protected XFVRPModel() {
 		nbrOfDepots = 0;
-		nbrOfReplenish = 0;
+		nbrOfHubs = 0;
 		nbrOfShipments = 0;
 		nodes = null;
 		metric = null;
@@ -57,8 +57,9 @@ public class XFVRPModel {
 	}
 
 	/**
-	 * Initialize an optimization model object with the given input data. It contains the general
-	 * parameter for all optimization procedures. It holds no solution information.
+	 * Builds an optimization model from nodes ordered by depots, hubs and customers.
+	 * Both hub roles remain in the metric, but only replenish hubs provide replenishment.
+	 * The model contains no solution information.
 	 */
 	public XFVRPModel(Node[] nodes, CompartmentType[] compartmentTypes, InternalMetric metric, InternalMetric optMetric, Vehicle vehicle, XFVRPParameter parameter) {
 		this.nodes = nodes;
@@ -69,22 +70,21 @@ public class XFVRPModel {
 
 		// Counts the number of different depots and max block number
 		int nbrOfDepots = 0;
-		int nbrOfReplenish = 0;
+		int nbrOfHubs = 0;
 		int nbrOfBlocks = BlockNameConverter.UNDEF_BLOCK_IDX;
 		int maxGlobalNodeIdx = 0;
 		int maxShipmentIdx = 0;
-		for (int i = 0; i < nodes.length; i++) {
-			if(nodes[i].getSiteType() == SiteType.DEPOT)
+		for (var node : nodes) {
+			if (node.getSiteType() == SiteType.DEPOT) {
 				nbrOfDepots++;
-			
-			if(nodes[i].getSiteType() == SiteType.REPLENISH)
-				nbrOfReplenish++;
+			} else if (node.getSiteType() == SiteType.HUB) {
+				nbrOfHubs++;
+			} else if (node.getSiteType() == SiteType.CUSTOMER) {
+				maxShipmentIdx = Math.max(maxShipmentIdx, node.getShipmentIdx());
+			}
 
-			if(nodes[i].getSiteType() == SiteType.CUSTOMER)
-				maxShipmentIdx = Math.max(maxShipmentIdx, nodes[i].getShipmentIdx());
-			
-			nbrOfBlocks = Math.max(nbrOfBlocks, nodes[i].getPresetBlockIdx());
-			maxGlobalNodeIdx = Math.max(maxGlobalNodeIdx, nodes[i].getGlobalIdx());
+			nbrOfBlocks = Math.max(nbrOfBlocks, node.getPresetBlockIdx());
+			maxGlobalNodeIdx = Math.max(maxGlobalNodeIdx, node.getGlobalIdx());
 		}
 		
 		// Counts for each block idx the number of nodes in it.
@@ -92,14 +92,15 @@ public class XFVRPModel {
 		
 		this.maxGlobalNodeIdx = maxGlobalNodeIdx;
 		this.nbrOfDepots = nbrOfDepots;
-		this.nbrOfReplenish = nbrOfReplenish;
+		this.nbrOfHubs = nbrOfHubs;
 		this.nbrOfShipments = maxShipmentIdx + 1;
 
 		this.compartments = compartmentTypes;
 	}
 
+	/** Returns the customer nodes, excluding depots and all hub roles. */
 	public Node[] getCustomerNodes() {
-		return Arrays.copyOfRange(nodes, nbrOfDepots + nbrOfReplenish, nodes.length);
+		return Arrays.copyOfRange(nodes, nbrOfDepots + nbrOfHubs, nodes.length);
 	}
 
 	/**
@@ -152,8 +153,9 @@ public class XFVRPModel {
 		return nbrOfDepots;
 	}
 	
-	public int getNbrOfReplenish() {
-		return nbrOfReplenish;
+	/** Returns the number of hub nodes between the depots and customers, including all hub roles. */
+	public int getNbrOfHubs() {
+		return nbrOfHubs;
 	}
 
 	/**

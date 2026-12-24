@@ -229,7 +229,7 @@ class PDPTWBerILSProbe extends Specification {
         def best = feasible.entrySet().min { it.value.cost }
         def destinations = feasible.collectEntries { routes, proposal ->
             def neighbor = proposal.solution.copy() as Solution
-            NormalizeSolutionService.normalizeRouteWithCleanup(neighbor)
+            NormalizeSolutionService.finishOptimization(neighbor)
             def result = new XFPDPSingleMove().execute(neighbor, origin.model, status)
             [(routes): [routes: key(result), cost: evaluator.check(result).cost]]
         }

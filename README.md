@@ -200,7 +200,7 @@ xfvrp.addOptType(XFVRPOptTypes.ILS);           // Final meta-heuristic
 |--------|-------------|
 | `addDepot()` | Add a depot and return a `DepotData` object for configuration |
 | `addCustomer()` | Add a customer and return a `CustomerData` object for configuration |
-| `addReplenishment()` | Add a replenishment site |
+| `addHub()` | Add a hub and return a `HubData` object; set its role with `setHubType(...)` |
 | `addVehicle()` | Add a vehicle type and return a `VehicleData` object for configuration |
 | `addCompartment(CompartmentType)` | Add a compartment type (`DELIVERY`, `PICKUP`, `MIXED`, ...) |
 | `setMetric(Metric)` | Set distance/time metric (e.g. `EucledianMetric`) |
@@ -209,6 +209,17 @@ xfvrp.addOptType(XFVRPOptTypes.ILS);           // Final meta-heuristic
 | `executeRoutePlanning()` | Execute the route planning |
 | `getReport()` | Get the planning result as `Report` |
 | `getParameters()` | Access `XFVRPParameter` for advanced settings |
+
+### Hubs
+
+```java
+xfvrp.addHub().setHubType(HubType.REPLENISH).setExternID("R1")
+     .setXlong(5.0).setYlat(50.0).setTimeWindow(60, 360);
+```
+
+`HubType.REPLENISH` allows the vehicle to unload and replenish eligible compartments.
+`HubType.TRANSSHIPMENT` can be configured as a candidate location, but transfers between
+routes are not planned yet. Hub events report their role through `getHubType()`.
 
 ### Compartment Types
 

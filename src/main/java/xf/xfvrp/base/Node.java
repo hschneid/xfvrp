@@ -42,6 +42,7 @@ public class Node implements Cloneable {
 	private final LoadType loadType;
 	private final float xlong, ylat;
 	private SiteType siteType;
+	private final HubType hubType;
 
 	private float[] demand;
 
@@ -80,6 +81,7 @@ public class Node implements Cloneable {
 		demand = new float[1];
 
 		loadType = LoadType.DELIVERY;
+		hubType = null;
 		xlong = 0;
 		ylat = 0;
 		timeWindowArr = new float[0][0];
@@ -92,8 +94,7 @@ public class Node implements Cloneable {
 	}
 
 	/**
-	 * Node constructor
-	 * All external data of a node are set here.
+	 * Creates a node that is not a hub. Hub nodes require an explicit hub type.
 	 */
 	public Node(
 			int globalIdx,
@@ -111,9 +112,39 @@ public class Node implements Cloneable {
 			String shipID,
 			int maxNbrOfRoutes
 			) {
+		this(globalIdx, externID, siteType, null, xlong, ylat, geoId, demand, timeWindow,
+				serviceTime, serviceTimeForSite, loadType, presetBlockRank, shipID, maxNbrOfRoutes);
+	}
+
+	/**
+	 * Creates a node with its site and load characteristics. A hub type is required for
+	 * hub sites and must not be provided for customers, depots or pauses.
+	 */
+	public Node(
+			int globalIdx,
+			String externID,
+			SiteType siteType,
+			HubType hubType,
+			float xlong,
+			float ylat,
+			int geoId,
+			float[] demand,
+			float[][] timeWindow,
+			float serviceTime,
+			float serviceTimeForSite,
+			LoadType loadType,
+			int presetBlockRank,
+			String shipID,
+			int maxNbrOfRoutes
+	) {
+		if ((siteType == SiteType.HUB) != (hubType != null)) {
+			throw new IllegalArgumentException("A hub type must be provided for hub sites only.");
+		}
+
 		this.globalIdx = globalIdx;
 		this.externID = externID;
 		this.siteType = siteType;
+		this.hubType = hubType;
 		this.demand = demand;
 		this.timeWindowArr = timeWindow;
 		this.serviceTime = serviceTime;
@@ -148,8 +179,32 @@ public class Node implements Cloneable {
 		return siteType;
 	}
 
-	public void setSiteType(SiteType t){
+	/**
+	 * Changes the site classification, for example for a pause copied from a route node.
+	 * A node without a hub type cannot be changed to a hub.
+	 */
+	public void setSiteType(SiteType t) {
+		if (t == SiteType.HUB && hubType == null) {
+			throw new IllegalArgumentException("A hub site requires a hub type.");
+		}
 		this.siteType = t;
+	}
+
+	/**
+	 * Returns the hub role, or {@code null} for other sites, including pauses copied from hubs.
+	 */
+	public HubType getHubType() {
+		if (siteType != SiteType.HUB) {
+			return null;
+		}
+		return hubType;
+	}
+
+	/**
+	 * Returns whether this node resets or replenishes eligible compartments during a visit.
+	 */
+	public boolean isReplenishHub() {
+		return siteType == SiteType.HUB && hubType == HubType.REPLENISH;
 	}
 
 	/**

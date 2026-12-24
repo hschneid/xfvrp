@@ -4,6 +4,7 @@ import spock.lang.Specification
 import util.instances.TestNode
 import util.instances.TestVehicle
 import util.instances.TestXFVRPModel
+import xf.xfvrp.base.HubType
 import xf.xfvrp.base.Node
 import xf.xfvrp.base.SiteType
 import xf.xfvrp.base.XFVRPModel
@@ -46,10 +47,10 @@ class CheckServiceSpec extends Specification {
 		dataBag.knownSequencePositions.size() == 0
 	}
 	
-	def "Check nodes of block - Okay for replenishs"() {
+	def "Only replenish hubs enter the replenishment list"() {
 		def nodes = getNodes()
-		nodes[0].siteType = SiteType.REPLENISH
-		nodes[1].siteType = SiteType.REPLENISH
+		nodes[0] = new TestNode(externID: "R", siteType: SiteType.HUB, hubType: HubType.REPLENISH).getNode()
+		nodes[1] = new TestNode(externID: "T", siteType: SiteType.HUB, hubType: HubType.TRANSSHIPMENT).getNode()
 		def model = build(nodes)
 
 		def nodesOfBlock = [nodes[0], nodes[1]]
@@ -63,9 +64,8 @@ class CheckServiceSpec extends Specification {
 		
 		then:
 		result
-		dataBag.getValidReplenish().size() == 2
-		dataBag.getValidReplenish().contains(nodes[0])
-		dataBag.getValidReplenish().contains(nodes[1])
+		dataBag.validReplenish == [nodes[0]]
+		dataBag.validCustomers.empty
 		dataBag.knownSequencePositions.size() == 0
 	}
 	

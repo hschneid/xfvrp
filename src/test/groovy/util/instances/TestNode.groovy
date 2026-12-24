@@ -1,5 +1,6 @@
 package util.instances
 
+import xf.xfvrp.base.HubType
 import xf.xfvrp.base.InvalidReason
 import xf.xfvrp.base.LoadType
 import xf.xfvrp.base.Node
@@ -11,6 +12,7 @@ class TestNode {
 	int globalIdx = 0
 	String externID = ""
 	SiteType siteType = SiteType.CUSTOMER
+	HubType hubType
 	float xlong = 0
 	float ylat = 0
 	int geoId = 0
@@ -36,6 +38,7 @@ class TestNode {
 				globalIdx,
 				externID,
 				siteType,
+				hubType,
 				xlong,
 				ylat,
 				geoId,

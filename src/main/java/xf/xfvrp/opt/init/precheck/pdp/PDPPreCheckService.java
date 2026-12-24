@@ -140,8 +140,7 @@ public class PDPPreCheckService {
     private Node[] getValidNodes(List<Node> customers, Map<SiteType, List<Node>> nodesPerType) {
         List<Node> nodes = new ArrayList<>();
         nodes.addAll(nodesPerType.get(SiteType.DEPOT));
-        if (nodesPerType.containsKey(SiteType.REPLENISH) && nodesPerType.get(SiteType.REPLENISH).size() > 0)
-            nodes.addAll(nodesPerType.get(SiteType.REPLENISH));
+        nodes.addAll(nodesPerType.getOrDefault(SiteType.HUB, List.of()));
         nodes.addAll(customers);
 
         return nodes.toArray(new Node[0]);

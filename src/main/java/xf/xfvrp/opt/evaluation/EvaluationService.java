@@ -1,7 +1,6 @@
 package xf.xfvrp.opt.evaluation;
 
 import xf.xfvrp.base.*;
-import xf.xfvrp.base.compartment.CompartmentLoad;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.preset.BlockNameConverter;
 import xf.xfvrp.base.quality.RouteQuality;
@@ -134,22 +133,15 @@ public class EvaluationService {
     }
 
     /**
-     * Load, Unload or Replenish the amount on vehicle
+     * Applies customer load changes or resets eligible compartments at a replenish hub.
      */
     private void loadAmounts(Context context) {
-        if (context.getCurrentNode().getSiteType() == SiteType.REPLENISH) {
+        var node = context.getCurrentNode();
+        if (node.isReplenishHub()) {
             context.resetAmountsOfRoute();
-            return;
-        }
-
-        CompartmentLoad[] amounts = context.getAmountsOfRoute();
-        for (int i = amounts.length - 1; i >= 0; i--) {
-            Node currentNode = context.getCurrentNode();
-            if (currentNode.getSiteType() == SiteType.CUSTOMER) {
-                amounts[i].addAmount(
-                        currentNode.getDemand(),
-                        currentNode.getLoadType()
-                );
+        } else if (node.getSiteType() == SiteType.CUSTOMER) {
+            for (var amount : context.getAmountsOfRoute()) {
+                amount.addAmount(node.getDemand(), node.getLoadType());
             }
         }
     }

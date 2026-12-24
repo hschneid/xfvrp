@@ -193,43 +193,39 @@ public class Solution implements Iterable<Node[]> {
     }
 
     /**
-     * This will purge all routes over the number of routes to retain.
-     * <p>
-     * This function is called to shrink the number of routes, which makes
-     * sense for the optimization. So for-loops will not test so often empty
-     * routes.
+     * Removes unused slots without changing the order, identities or costs of the remaining
+     * routes. Use this only after a search, when previous slot positions are no longer needed.
      */
-    public void retainRoutes(int nbrOfRoutesToRetain) {
-        Node[][] newRoutes = new Node[nbrOfRoutesToRetain][];
-        RouteQuality[] newRouteQualities = new RouteQuality[nbrOfRoutesToRetain];
-        System.arraycopy(routes, 0, newRoutes, 0, nbrOfRoutesToRetain);
-        System.arraycopy(routeQualities, 0, newRouteQualities, 0, nbrOfRoutesToRetain);
-
-        this.routes = newRoutes;
-        this.routeQualities = newRouteQualities;
-        this.isOverhang = new boolean[newRoutes.length];
-        this.routeIds = Arrays.copyOf(routeIds, nbrOfRoutesToRetain);
-
-        updateNbrOfRoutesPerDepot();
-    }
-
-    public boolean isValid() {
-        return routes.length > 0 &&
-                routes[0].length > 0 &&
-                // Has customers
-                Arrays.stream(routes)
-                        .flatMap(Arrays::stream)
-                        .anyMatch(n -> n.getSiteType() == SiteType.CUSTOMER);
-    }
-
-    private void updateNbrOfRoutesPerDepot() {
-        Arrays.fill(nbrRoutesOfDepot, 0);
-
-        for (int i = routes.length - 1; i >= 0; i--) {
-            if (routes[i][0].getSiteType() == SiteType.DEPOT) {
-                nbrRoutesOfDepot[routes[i][0].getIdx()]++;
+    public void compactRoutes() {
+        fixateQualities();
+        int next = 0;
+        for (int i = 0; i < routes.length; i++) {
+            var route = routes[i];
+            if (route == null || route.length == 0) {
+                continue;
             }
+            if (i != next) {
+                routes[next] = route;
+                routeQualities[next] = new RouteQuality(next, routeQualities[i]);
+                isOverhang[next] = isOverhang[i];
+                routeIds[next] = routeIds[i];
+            }
+            next++;
         }
+
+        if (next < routes.length) {
+            routes = Arrays.copyOf(routes, next);
+            routeQualities = Arrays.copyOf(routeQualities, next);
+            isOverhang = Arrays.copyOf(isOverhang, next);
+            routeIds = Arrays.copyOf(routeIds, next);
+        }
+    }
+
+    /** Returns whether any route contains a customer, even if earlier array slots are empty. */
+    public boolean isValid() {
+        return Arrays.stream(routes)
+                .flatMap(Arrays::stream)
+                .anyMatch(node -> node.getSiteType() == SiteType.CUSTOMER);
     }
 
     public String toPrettyString() {

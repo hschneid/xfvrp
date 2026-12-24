@@ -2,8 +2,13 @@ package xf.xfvrp.base
 
 import spock.lang.Specification
 import util.instances.Helper
+import util.instances.TestNode
 import util.instances.TestVehicle
 import util.instances.TestXFVRPModel
+import xf.xfvrp.base.monitor.StatusManager
+import xf.xfvrp.opt.Solution
+import xf.xfvrp.opt.XFVRPOptTypes
+import xf.xfvrp.opt.evaluation.EvaluationService
 
 class NormalizeSpec extends Specification {
 
@@ -258,6 +263,66 @@ class NormalizeSpec extends Specification {
 		result[4].externID == "8"
 		result[5].externID == "8"
 	}
+
+	def "Normalization preserves slots until the optimizer returns a compact result"() {
+		given:
+		def depot = new TestNode(externID: 'D', siteType: SiteType.DEPOT).getNode()
+		def customer = new TestNode(externID: 'C', xlong: 1).getNode()
+		def model = TestXFVRPModel.get([depot, customer], new TestVehicle().getVehicle())
+		def route = [depot, customer, depot] as Node[]
+		def sol = new Solution(model)
+		2.times { sol.addRoute([depot, depot] as Node[]) }
+		sol.addRoute(route)
+		sol.deleteRoute(0)
+		assert sol.valid
+		def id = sol.routeIds[2]
+		model.parameter.setMaxRunningTimeInSec(0)
+
+		when:
+		service.normalizeRoute(sol)
+
+		then:
+		sol.routes[2].is(route)
+		sol.routeIds[2] == id
+		sol.routes[1].length == 0
+
+		when:
+		def cost = new EvaluationService().check(sol).cost
+		def result = XFVRPOptTypes.RELOCATE.create().execute(sol, model, new StatusManager())
+
+		then:
+		result.routes.length == 2
+		result.routes[0].is(route)
+		result.routes[1]*.externID == ['D', 'D']
+		result.routeIds[0] == id
+		result.routeQualities[0].routeIdx == 0
+		result.quality.cost == cost
+		result.nbrRoutesOfDepot[0] == 2
+	}
+
+	def "Normalization provides only replenish templates and removes routes without an order"() {
+		given:
+		def depot = new Node(externID: "D", siteType: SiteType.DEPOT)
+		def customer = new Node(externID: "C", siteType: SiteType.CUSTOMER)
+		def replenish = new TestNode(externID: "R", siteType: SiteType.HUB, hubType: HubType.REPLENISH).getNode()
+		def transfer = new TestNode(externID: "T", siteType: SiteType.HUB, hubType: HubType.TRANSSHIPMENT).getNode()
+		def model = TestXFVRPModel.get([depot, transfer, replenish, customer], new TestVehicle().getVehicle())
+		def sol = new Solution(model)
+		sol.addRoute([depot, transfer, depot] as Node[])
+		sol.addRoute([depot, replenish, depot] as Node[])
+		def route = [depot, customer, replenish, transfer, depot] as Node[]
+		sol.addRoute(route)
+
+		when:
+		def result = service.normalizeRoute(sol)
+
+		then:
+		result.routes[0].length == 2
+		result.routes[1]*.externID == ["D", "R", "D"]
+		result.routes[2].is(route)
+		model.customerNodes.toList() == [customer]
+		model.nbrOfHubs == 2
+	}
 	
 	private XFVRPModel createModel() {
 		def n1 = new Node(externID: "1", siteType: SiteType.DEPOT)
@@ -281,8 +346,8 @@ class NormalizeSpec extends Specification {
 		def n6 = new Node(externID: "6", siteType: SiteType.CUSTOMER)
 		def n7 = new Node(externID: "7", siteType: SiteType.CUSTOMER)
 		def n8 = new Node(externID: "8", siteType: SiteType.DEPOT)
-		def n9 = new Node(externID: "R1", siteType: SiteType.REPLENISH)
-		def n10 = new Node(externID: "R2", siteType: SiteType.REPLENISH)
+		def n9 = new TestNode(externID: "R1", siteType: SiteType.HUB, hubType: HubType.REPLENISH).getNode()
+		def n10 = new TestNode(externID: "R2", siteType: SiteType.HUB, hubType: HubType.REPLENISH).getNode()
 		
 		def model = TestXFVRPModel.get([n1, n4, n8, n9, n10, n2, n3, n5, n6, n7], new TestVehicle(capacity: [3,3]).getVehicle())
 

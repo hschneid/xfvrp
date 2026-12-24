@@ -2,7 +2,9 @@ package xf.xfvrp.opt.evaluation
 
 import spock.lang.Specification
 import xf.xfvrp.XFVRP
+import xf.xfvrp.base.HubType
 import xf.xfvrp.base.LoadType
+import xf.xfvrp.base.SiteType
 import xf.xfvrp.base.compartment.CompartmentType
 import xf.xfvrp.base.metric.Metrics
 import xf.xfvrp.opt.XFVRPOptTypes
@@ -103,7 +105,7 @@ class EvaluationServiceCapacityIntSpec extends Specification {
 		result.routes[0].vehicle.name == 'V'
 	}
 
-	def "Check with replenishment"() {
+	def "A replenish hub can be used while a transshipment hub remains a candidate"() {
 		XFVRP vrp = build()
 		vrp.addOptType(XFVRPOptTypes.ILS)
 		vrp.addVehicle().setName('V').setCapacity([3, 2, 3] as float[])
@@ -112,7 +114,8 @@ class EvaluationServiceCapacityIntSpec extends Specification {
 		vrp.addCompartment(CompartmentType.MIXED)
 
 		vrp.addDepot().setExternID('nD')
-		vrp.addReplenishment().setExternID('nR').setXlong(80).setYlat(80)
+		vrp.addHub().setHubType(HubType.TRANSSHIPMENT).setExternID('nT').setXlong(101).setYlat(101)
+		vrp.addHub().setHubType(HubType.REPLENISH).setExternID('nR').setXlong(80).setYlat(80)
 		vrp.addCustomer().setExternID('n11').setXlong(100).setYlat(100).setDemand([1,0,1] as float[]).setLoadType(LoadType.DELIVERY)
 		vrp.addCustomer().setExternID('n12').setXlong(101).setYlat(101).setDemand([0,1,1] as float[]).setLoadType(LoadType.PICKUP)
 		vrp.addCustomer().setExternID('n13').setXlong(102).setYlat(102).setDemand([1,0,1] as float[]).setLoadType(LoadType.DELIVERY)
@@ -131,7 +134,11 @@ class EvaluationServiceCapacityIntSpec extends Specification {
 		then:
 		result.routes.size() == 1
 		result.routes[0].vehicle.name == 'V'
-		result.routes[0].events.get(6).getID() == 'nR'
+		result.routes[0].events.get(6).ID == 'nR'
+		result.routes[0].events.get(6).siteType == SiteType.HUB
+		result.routes[0].events.get(6).hubType == HubType.REPLENISH
+		result.routes[0].events.every { it.ID != 'nT' }
+		result.model.nodes.find { it.externID == 'nT' }.hubType == HubType.TRANSSHIPMENT
 	}
 
 	def "Check with inactive replenishment and presets"() {
@@ -143,7 +150,7 @@ class EvaluationServiceCapacityIntSpec extends Specification {
 
 		vrp.addDepot().setExternID('DD')
 
-		vrp.addReplenishment().setExternID('R').setXlong(80).setYlat(80)
+		vrp.addHub().setHubType(HubType.REPLENISH).setExternID('R').setXlong(80).setYlat(80)
 		vrp.addCustomer().setExternID('A').setXlong(101).setYlat(101).setDemand([2,1] as float[]).setLoadType(LoadType.PICKUP).setPresetBlockName('A').setPresetBlockPos(1)
 		vrp.addCustomer().setExternID('B').setXlong(100).setYlat(100).setDemand([1,2] as float[]).setLoadType(LoadType.DELIVERY).setPresetBlockName('A').setPresetBlockPos(2)
 		vrp.addCustomer().setExternID('C').setXlong(103).setYlat(103).setDemand([2,2] as float[]).setLoadType(LoadType.PICKUP).setPresetBlockName('B').setPresetBlockPos(1)
@@ -168,7 +175,7 @@ class EvaluationServiceCapacityIntSpec extends Specification {
 		vrp.addCompartment(CompartmentType.MIXED_NO_REPLENISH)
 
 		vrp.addDepot().setExternID('nD')
-		vrp.addReplenishment().setExternID('nR').setXlong(102.1).setYlat(102.1)
+		vrp.addHub().setHubType(HubType.REPLENISH).setExternID('nR').setXlong(102.1).setYlat(102.1)
 		vrp.addCustomer().setExternID('n11').setXlong(100).setYlat(100).setDemand([1,0,1] as float[]).setLoadType(LoadType.DELIVERY)
 		vrp.addCustomer().setExternID('n12').setXlong(101).setYlat(101).setDemand([0,1,1] as float[]).setLoadType(LoadType.PICKUP)
 		vrp.addCustomer().setExternID('n13').setXlong(102).setYlat(102).setDemand([1,0,1] as float[]).setLoadType(LoadType.DELIVERY)

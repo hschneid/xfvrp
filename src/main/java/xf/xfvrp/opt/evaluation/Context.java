@@ -111,16 +111,19 @@ public class Context {
         routeVar[DURATION] = loadingTimeAtDepot;
     }
 
+    /**
+     * Initializes the load at a depot or replenishes eligible compartments at a replenish hub.
+     * At a replenish hub, compartments that cannot be replenished keep their existing load.
+     */
     public void resetAmountsOfRoute() throws XFVRPException {
-        // Assumption: currentNode = DEPOT or REPLENISH
+        var replenish = currentNode.isReplenishHub();
 
         for (int compartmentIdx = amountsOfRoute.length - 1; compartmentIdx >= 0; compartmentIdx--) {
-            // If replenishment is not allowed, ignore rest
-            if (currentNode.getSiteType() == SiteType.REPLENISH && !model.getCompartments()[compartmentIdx].isReplenished()) {
+            if (replenish && !model.getCompartments()[compartmentIdx].isReplenished()) {
                 continue;
             }
 
-            if (currentNode.getSiteType() == SiteType.REPLENISH) {
+            if (replenish) {
                 amountsOfRoute[compartmentIdx].replenish();
             } else {
                 amountsOfRoute[compartmentIdx].clear();

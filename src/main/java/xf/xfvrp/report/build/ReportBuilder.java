@@ -126,12 +126,14 @@ public class ReportBuilder {
         }
     }
 
+    /** Creates an event whose load data distinguishes replenishment from a plain hub visit. */
     private Event createEvent(Context context) {
-        Event e = new Event(context.getCurrentNode());
+        var node = context.getCurrentNode();
+        var e = new Event(node);
 
-        switch(context.getCurrentNode().getSiteType()) {
-            case REPLENISH:
-                if(context.getRouteInfo() != null) {
+        switch (node.getSiteType()) {
+            case HUB:
+                if (node.isReplenishHub() && context.getRouteInfo() != null) {
                     setAmountsToEvent(e,
                             Amount.ofDelivery(context.getRouteInfo()).getAmounts(),
                             LoadType.PRELOAD_AT_DEPOT
@@ -140,8 +142,8 @@ public class ReportBuilder {
                 break;
             case CUSTOMER:
                 setAmountsToEvent(e,
-                        context.getCurrentNode().getDemand(),
-                        context.getCurrentNode().getLoadType()
+                        node.getDemand(),
+                        node.getLoadType()
                 );
                 break;
             default: break;

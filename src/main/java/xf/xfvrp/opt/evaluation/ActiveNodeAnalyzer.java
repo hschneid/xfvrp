@@ -3,7 +3,6 @@ package xf.xfvrp.opt.evaluation;
 import xf.xfvrp.base.Node;
 
 import static xf.xfvrp.base.SiteType.DEPOT;
-import static xf.xfvrp.base.SiteType.REPLENISH;
 
 /**
  * Copyright (c) 2012-2026 Holger Schneider
@@ -15,11 +14,8 @@ import static xf.xfvrp.base.SiteType.REPLENISH;
 public class ActiveNodeAnalyzer {
 
     /**
-     * Searches in the giant route for nodes which can be ignored during
-     * evalution. This can be the case for empty routes or unnecessary
-     * replenishments.
-     *
-     * @return list of active (true) or disabled (false) nodes in giant route
+     * Returns the nodes needed for evaluation. Replenish hubs can be redundant next to
+     * depots or other replenish hubs; the same rule does not apply to other hub types.
      */
     public static Node[] getActiveNodes(Node[] route) {
         boolean[] activeFlags = new boolean[route.length];
@@ -41,16 +37,10 @@ public class ActiveNodeAnalyzer {
                     lastNode.getSiteType() == DEPOT) {
                 activeFlags[lastNodeIdx] = false;
                 nbrOfInactiveNodes++;
-            } else if (currNode.getSiteType() == REPLENISH &&
-                    lastNode.getSiteType() == REPLENISH) {
+            } else if (lastNode.isReplenishHub() && (currNode.getSiteType() == DEPOT || currNode.isReplenishHub())) {
                 activeFlags[lastNodeIdx] = false;
                 nbrOfInactiveNodes++;
-            } else if (currNode.getSiteType() == DEPOT &&
-                    lastNode.getSiteType() == REPLENISH) {
-                activeFlags[lastNodeIdx] = false;
-                nbrOfInactiveNodes++;
-            } else if (currNode.getSiteType() == REPLENISH &&
-                    lastNode.getSiteType() == DEPOT) {
+            } else if (currNode.isReplenishHub() && lastNode.getSiteType() == DEPOT) {
                 activeFlags[i] = false;
                 nbrOfInactiveNodes++;
             }

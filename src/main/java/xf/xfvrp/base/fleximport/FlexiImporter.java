@@ -37,7 +37,7 @@ public class FlexiImporter {
 
 	private final List<DepotData> depotList = new ArrayList<>();
 	private final List<CustomerData> customerList = new ArrayList<>();
-	private final List<ReplenishData> replenishList = new ArrayList<>();
+	private final List<HubData> hubList = new ArrayList<>();
 	private final List<VehicleData> vehicleList = new ArrayList<>();
 	private final List<CompartmentType> compartmentTypes = new ArrayList<>();
 
@@ -45,7 +45,7 @@ public class FlexiImporter {
 
 	private DepotData lastDepotData = null;
 	private CustomerData lastCustomerData = null;
-	private ReplenishData lastReplenishData = null;
+	private HubData lastHubData = null;
 	private VehicleData lastVehicleData = null;
 
 	/**
@@ -58,13 +58,12 @@ public class FlexiImporter {
 	}
 
 	/**
-	 * Transforms the imported nodes (depots, customers and replenishments)
-	 * into an array. This is used by internal algorithm to gather the
-	 * imported data.
+	 * Creates the model nodes in depot, hub and customer order. Both hub roles are
+	 * retained as locations, but only replenish hubs provide replenishment.
 	 */
 	public Node[] getNodes(Vehicle[] vehicles, StatusManager statusManager) {
 		int idx = 0;
-		Node[] nodes = new Node[depotList.size() + replenishList.size() + customerList.size()];
+		Node[] nodes = new Node[depotList.size() + hubList.size() + customerList.size()];
 	
 		// Depots
 		for (DepotData dep : depotList) {
@@ -72,9 +71,9 @@ public class FlexiImporter {
 			idx++;
 		}
 		
-		// Replenishing depots
-		for (ReplenishData rep : replenishList) {
-			nodes[idx] = rep.createReplenishment(idx);
+		// Hubs
+		for (var hub : hubList) {
+			nodes[idx] = hub.createHub(idx);
 			idx++;
 		}
 	
@@ -107,14 +106,15 @@ public class FlexiImporter {
 			depotList.add(lastDepotData);
 		if(lastCustomerData != null)
 			customerList.add(lastCustomerData);
-		if(lastReplenishData != null)
-			replenishList.add(lastReplenishData);
+		if (lastHubData != null) {
+			hubList.add(lastHubData);
+		}
 		if(lastVehicleData != null)
 			vehicleList.add(lastVehicleData);
 
 		lastDepotData = null;
 		lastCustomerData = null;
-		lastReplenishData = null;
+		lastHubData = null;
 		lastVehicleData = null;
 	}
 
@@ -151,18 +151,15 @@ public class FlexiImporter {
 	}
 
 	/**
-	 * Returns a data object, which describes a replenishment node. At
-	 * a replenishment node, the loaded amounts are cleared.
-	 *
-	 * Replenishment nodes are optional.
+	 * Starts a new hub and stores the previously configured hub, if any.
+	 * The caller must set the role before the imported nodes are built.
 	 */
-	public ReplenishData getReplenishData() {
-		if(lastReplenishData != null)
-			replenishList.add(lastReplenishData);
-
-		lastReplenishData = new ReplenishData();
-
-		return lastReplenishData;
+	public HubData getHubData() {
+		if (lastHubData != null) {
+			hubList.add(lastHubData);
+		}
+		lastHubData = new HubData();
+		return lastHubData;
 	}
 
 	/**
