@@ -54,6 +54,7 @@ public class XFVRPParameter implements Serializable {
 	 */
 	private int nbrOfILSLoops = 50;
 	private long maxRunningTimeInSec = Long.MAX_VALUE;
+	private boolean pdpShawRemovalEnabled = false;
 	
 	/*
 	 * Parameter for planning a pickup-and-delivery problem (dial-a-ride)
@@ -75,6 +76,7 @@ public class XFVRPParameter implements Serializable {
 		predefinedSolutionString = null;
 		nbrOfILSLoops = 50;
 		maxRunningTimeInSec = Long.MAX_VALUE;
+		pdpShawRemovalEnabled = false;
 	}
 
 	/**
@@ -183,6 +185,18 @@ public class XFVRPParameter implements Serializable {
 	 */
 	public void setNbrOfILSLoops(int nbrOfLoops) {
 		this.nbrOfILSLoops = nbrOfLoops;
+	}
+
+	public boolean isPDPShawRemovalEnabled() {
+		return pdpShawRemovalEnabled;
+	}
+
+	/**
+	 * Selects Shaw removal and repair for PDP ILS instead of random pair relocations.
+	 * The default is false; this setting does not affect non-PDP ILS.
+	 */
+	public void setPDPShawRemovalEnabled(boolean enabled) {
+		pdpShawRemovalEnabled = enabled;
 	}
 	
 	/**
