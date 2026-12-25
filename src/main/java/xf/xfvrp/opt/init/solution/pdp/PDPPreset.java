@@ -8,10 +8,13 @@ import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.exception.XFVRPExceptionType;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /*
@@ -23,7 +26,8 @@ import java.util.regex.Pattern;
  */
 
 /** Checked PDP route templates and their original shipment assignments. */
-record PDPPreset(List<List<Node>> routes, List<Shipment> shipments, Map<String, Integer> assignments) {
+record PDPPreset(List<List<Node>> routes, Map<String, Shipment> shipments, Map<String, Integer> assignments,
+                 Set<String> explicitShipments) {
 
     private static final Pattern FORMAT = Pattern.compile("\\{\\s*\\([^(){}]+\\)(\\s*,\\s*\\([^(){}]+\\))*\\s*}");
     private static final Pattern BLOCK = Pattern.compile("\\(([^()]*)\\)");
@@ -38,13 +42,29 @@ record PDPPreset(List<List<Node>> routes, List<Shipment> shipments, Map<String, 
         for (var node : nodes) {
             byId.put(node.getExternID(), node);
         }
+        var shipments = readShipments(nodes);
         var routes = new ArrayList<List<Node>>();
         var assignments = new HashMap<String, Integer>();
         var blocks = BLOCK.matcher(text);
         while (blocks.find()) {
-            routes.add(readRoute(blocks.group(1), byId, assignments, routes.size()));
+            routes.add(readRoute(blocks.group(1), byId, shipments, assignments, routes.size()));
         }
-        return new PDPPreset(List.copyOf(routes), readShipments(nodes), Map.copyOf(assignments));
+
+        var explicit = new LinkedHashSet<String>();
+        for (var route : routes) {
+            for (var stop : route) {
+                if (stop.getTransferId() != null) {
+                    explicit.add(stop.getShipID());
+                }
+            }
+        }
+        var preset = new PDPPreset(List.copyOf(routes), shipments, Map.copyOf(assignments), Set.copyOf(explicit));
+        for (var ship : explicit) {
+            if (!preset.isSplit(shipments.get(ship))) {
+                throw invalid("Explicit transfers require both endpoints of shipment " + ship + " on different preset routes.");
+            }
+        }
+        return preset;
     }
 
     /** Returns the preset route of an endpoint, or null when the builder must assign it. */
@@ -54,28 +74,35 @@ record PDPPreset(List<List<Node>> routes, List<Shipment> shipments, Map<String, 
 
     /** Returns whether the preset explicitly places any shipment on two different routes. */
     boolean hasTransfers() {
-        return shipments.stream().anyMatch(shipment -> {
-            var from = routeOf(shipment.pickup());
-            var to = routeOf(shipment.delivery());
-            return from != null && to != null && !from.equals(to);
-        });
+        return shipments.values().stream().anyMatch(this::isSplit);
     }
 
-    private static List<Node> readRoute(String block, Map<String, Node> byId, Map<String, Integer> assignments, int idx) {
+    /** Only infer an unload/load pair when the preset does not supply operations for that shipment. */
+    boolean needsHubChoice(Shipment shipment) {
+        return isSplit(shipment) && !explicitShipments.contains(shipment.pickup().getShipID());
+    }
+
+    private boolean isSplit(Shipment shipment) {
+        var from = routeOf(shipment.pickup());
+        var to = routeOf(shipment.delivery());
+        return from != null && to != null && !from.equals(to);
+    }
+
+    private static List<Node> readRoute(String block, Map<String, Node> byId, Map<String, Shipment> shipments,
+                                        Map<String, Integer> assignments, int idx) {
         var route = new ArrayList<Node>();
         var tokens = block.split(",", -1);
-        boolean hasCustomer = false;
+        boolean hasStop = false;
         for (int i = 0; i < tokens.length; i++) {
             var id = tokens[i].trim();
             var node = byId.get(id);
             if (node == null) {
-                throw invalid("Unknown node '" + id + "' in PDP preset.");
+                node = readOperation(id, byId, shipments);
             }
             if (node.getSiteType() == SiteType.CUSTOMER) {
                 if (assignments.putIfAbsent(id, idx) != null) {
                     throw invalid("Duplicate customer '" + id + "' in PDP preset.");
                 }
-                hasCustomer = true;
             } else if (node.getSiteType() == SiteType.DEPOT) {
                 if (i != 0 && i != tokens.length - 1) {
                     throw invalid("A depot must be at the start or end of a PDP preset route.");
@@ -83,15 +110,43 @@ record PDPPreset(List<List<Node>> routes, List<Shipment> shipments, Map<String, 
             } else if (node.getHubType() != HubType.TRANSSHIPMENT) {
                 throw invalid("Only transshipment hubs can be used as PDP preset markers: " + id + ".");
             }
+            hasStop = hasStop || node.isServiceStop();
             route.add(node);
         }
-        if (!hasCustomer) {
-            throw invalid("Each PDP preset route must contain at least one shipment endpoint.");
+        if (!hasStop) {
+            throw invalid("Each PDP preset route must contain at least one shipment endpoint or explicit transfer operation.");
         }
         return List.copyOf(route);
     }
 
-    private static List<Shipment> readShipments(Node[] nodes) {
+    /** Resolves an explicit HUB:LOAD:SHIPMENT or HUB:UNLOAD:SHIPMENT operation. */
+    private static Node readOperation(String token, Map<String, Node> byId, Map<String, Shipment> shipments) {
+        var parts = token.split(":", 3);
+        if (parts.length != 3 || parts[0].isBlank() || (!parts[1].equals("LOAD") && !parts[1].equals("UNLOAD"))) {
+            throw invalid("Unknown node '" + token + "' in PDP preset.");
+        }
+        var hub = byId.get(parts[0]);
+        if (hub == null || hub.getHubType() != HubType.TRANSSHIPMENT) {
+            throw invalid("Unknown transshipment hub '" + parts[0] + "' in PDP preset operation.");
+        }
+        var ship = parts[2];
+        var shipment = shipments.get(ship);
+        if (shipment == null) {
+            throw invalid("Unknown shipment '" + ship + "' in PDP preset operation.");
+        }
+
+        // One pair per hub and shipment. Prefix the key if it is already reserved by an inferred transfer.
+        var id = hub.getExternID() + ":" + ship;
+        while (shipments.containsKey(id)) {
+            id = ":" + id;
+        }
+        if (parts[1].equals("LOAD")) {
+            return hub.createTransferOperation(id, shipment.pickup());
+        }
+        return hub.createTransferOperation(id, shipment.delivery());
+    }
+
+    private static Map<String, Shipment> readShipments(Node[] nodes) {
         var ends = new LinkedHashMap<String, Node[]>();
         for (var node : nodes) {
             if (node.getSiteType() != SiteType.CUSTOMER) {
@@ -110,7 +165,9 @@ record PDPPreset(List<List<Node>> routes, List<Shipment> shipments, Map<String, 
                 throw invalid("Shipment " + id + " requires one pickup and one delivery.");
             }
         }
-        return ends.entrySet().stream().map(entry -> checkedShipment(entry.getKey(), entry.getValue())).toList();
+        var shipments = new LinkedHashMap<String, Shipment>();
+        ends.forEach((id, pair) -> shipments.put(id, checkedShipment(id, pair)));
+        return Collections.unmodifiableMap(shipments);
     }
 
     /** Checks signed quantities in every compartment, not just the first nonempty compartment. */

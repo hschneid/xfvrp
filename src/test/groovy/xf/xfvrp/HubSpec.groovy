@@ -4,17 +4,12 @@ import spock.lang.Specification
 import xf.xfvrp.base.*
 import xf.xfvrp.base.exception.XFVRPException
 import xf.xfvrp.base.exception.XFVRPExceptionType
-import xf.xfvrp.base.fleximport.FlexiImporter
 import xf.xfvrp.base.metric.EucledianMetric
-import xf.xfvrp.base.monitor.StatusManager
 import xf.xfvrp.opt.Solution
 import xf.xfvrp.opt.XFVRPOptTypes
-import xf.xfvrp.opt.evaluation.EvaluationService
 import xf.xfvrp.opt.fleetmix.InTurnMixedFleetHeuristic
-import xf.xfvrp.opt.init.ModelBuilder
 import xf.xfvrp.report.Event
 import xf.xfvrp.report.StringWriter
-import xf.xfvrp.report.build.ReportBuilder
 
 import static xf.xfvrp.base.compartment.CompartmentType.*
 
@@ -322,20 +317,74 @@ class HubSpec extends Specification {
         return vrp
     }
 
-    // Until XFVRP can build multi-hub routes itself, the mainline and low-level cases start with an internal solution.
+    def "Reports a customerless mainline and both transfers of the same shipment"() {
+        given:
+        def vrp = presetVrp('{(+1,HA:UNLOAD:1),(HA:LOAD:1,HB:UNLOAD:1),(HB:LOAD:1,-1)}', ['1'], [vehicleCount: 3])
+
+        when:
+        vrp.executeRoutePlanning()
+        def routes = vrp.report.routes
+        def (unloadA, loadA, unloadB, loadB) = routes.collectMany { it.events }.findAll { it.transferId != null }
+
+        then:
+        routes.collect { it.events.collect { event -> stopId(event) } } ==
+                [['D', '+1', '-HA1', 'D'], ['D', '+HA1', '-HB1', 'D'], ['D', '+HB1', '-1', 'D']]
+        unloadA.transferId == loadA.transferId
+        unloadB.transferId == loadB.transferId
+        unloadA.transferId != unloadB.transferId
+        loadA.serviceStart == unloadA.departure + 2
+        loadB.serviceStart == unloadB.departure + 2
+    }
+
+    def "Pairs fixed and inferred transfers even when a shipment ID matches a hub and shipment key"() {
+        given:
+        def vrp = presetVrp('{(+1,HA:UNLOAD:1),(HA:LOAD:1,HB:UNLOAD:1),(HB:LOAD:1,-1),(+HA:1,HA),(HA,-HA:1)}',
+                ['1', 'HA:1'])
+
+        when:
+        vrp.executeRoutePlanning()
+        def transfers = vrp.report.routes.collectMany { it.events }.findAll { it.transferId != null }
+
+        then:
+        transfers.countBy { it.transferId }.values().sort() == [2, 2, 2]
+        transfers.groupBy { it.shipID }.collectEntries { ship, events -> [(ship): events*.transferId.unique().size()] } ==
+                ['1': 2, 'HA:1': 1]
+    }
+
+    def "Rejects an invalid explicit transfer preset: #reason"() {
+        given:
+        def vrp = presetVrp(preset, ['1'], [vehicleCount: count])
+
+        when:
+        vrp.executeRoutePlanning()
+
+        then:
+        def error = thrown(XFVRPException)
+        error.type == XFVRPExceptionType.ILLEGAL_INPUT
+        error.message.contains(reason)
+        vrp.report == null
+
+        where:
+        preset                                                          | count | reason
+        '{(+1),(HA:LOAD:1,HB:UNLOAD:1),(HB:LOAD:1,-1)}'                   | 3     | 'undelivered cargo'
+        '{(+1,HA:UNLOAD:1),(HB:LOAD:1,-1)}'                              | 3     | 'Unmatched transfer'
+        '{(+1,HA:UNLOAD:1),(HA,HB),(HB:LOAD:1,-1)}'                       | 3     | 'shipment endpoint or explicit transfer operation'
+        '{(+1,HA:UNLOAD:1),(HA:LOAD:1,HB:UNLOAD:1)}'                      | 3     | 'both endpoints of shipment 1 on different preset routes'
+        '{(+1,D:UNLOAD:1),(HA:LOAD:1,-1)}'                               | 3     | "Unknown transshipment hub 'D'"
+        '{(+1,HA:UNLOAD:X),(HA:LOAD:1,-1)}'                              | 3     | "Unknown shipment 'X'"
+        '{(+1,HA:UNLOAD:1),(HA:LOAD:1,HB:UNLOAD:1),(HB:LOAD:1,-1)}'        | 2     | 'Not enough vehicles'
+    }
 
     def "Six routes serve direct deliveries and transfers in both directions with exact report times"() {
         given:
-        def sol = mixedTransferPlan()
+        def vrp = mixedTransferVrp()
 
         when:
-        NormalizeSolutionService.finishOptimization(sol)
-        def result = new EvaluationService().evaluateTransferPlan(sol, true)
-        def report = new ReportBuilder().getReport(sol, result)
+        vrp.executeRoutePlanning()
+        def report = vrp.report
         def transfers = report.routes.collectMany { it.events }.findAll { it.transferId != null }
 
         then:
-        result.feasible
         def nachlaufWest = [
                 stopTimes('D',    0,  0,  0,  0),
                 stopTimes('+HA3', 5,  5, 31, 36),
@@ -385,7 +434,7 @@ class HubSpec extends Specification {
                  vorlaufWestMitDirektzustellung, direkttour]
         report.routes*.summary*.nbrOfStops == [3, 2, 3, 2, 5, 2]
         report.summary.overloads.toList() == [0, 0]
-        transfers.countBy { it.transferId } == [HA3: 2, HA4: 2, HB4: 2, HB5: 2, HA5: 2]
+        transfers.countBy { it.transferId }.values().sort() == [2, 2, 2, 2, 2]
         transfers.every { it.hubType == HubType.TRANSSHIPMENT }
         [0, 1].collect { i -> report.routes.sum { it.summary.pickups[i] } } == [5, 2.5]
         [0, 1].collect { i -> report.routes.sum { it.summary.deliveries[i] } } == [5, 2.5]
@@ -393,16 +442,16 @@ class HubSpec extends Specification {
 
     def "Rejects the mixed transfer plan when #constraint"() {
         given:
-        def sol = mixedTransferPlan(options)
+        def vrp = mixedTransferVrp(options)
 
         when:
-        def result = new EvaluationService().evaluateTransferPlan(sol, true)
+        vrp.executeRoutePlanning()
 
         then:
-        !result.feasible
-        result.routes().empty
-        result.rejection() == reason
-        sol.quality.cost == 0
+        def error = thrown(XFVRPException)
+        error.type == XFVRPExceptionType.ILLEGAL_INPUT
+        error.message.contains(reason)
+        vrp.report == null
 
         where:
         constraint                        | options                           | reason
@@ -416,24 +465,26 @@ class HubSpec extends Specification {
 
     def "Waits for the next opening if the remaining time in the current window is too short"() {
         given:
-        def sol = mixedTransferPlan([hbWindows: [[0, 52], [55, 200]]])
+        def vrp = mixedTransferVrp([hbWindows: [[0, 52], [55, 200]]])
 
         when:
-        def result = new EvaluationService().evaluateTransferPlan(sol, true)
-        def report = new ReportBuilder().getReport(sol, result)
-        def loading = report.routes.collectMany { it.events }.find { stopId(it) == '+HB4' }
+        vrp.executeRoutePlanning()
+        def loading = vrp.report.routes.collectMany { it.events }.find { stopId(it) == '+HB4' }
 
         then:
-        result.feasible
         loading.serviceStart == 55
     }
 
     def "Transfer presence follows route edits, copies and compaction"() {
         given:
-        def model = transferModel(['1': [1, 3]], [HA: [position: 2, capacity: [2, 2], delay: 3]])
-        def sol = plan(model, [['D', '+1', '-HA1', 'D'], ['D', '+HA1', '-1', 'D']])
+        def vrp = transferVrp(['1': [1, 3]], [HA: [position: 2, capacity: [2, 2], delay: 3]])
+        vrp.executeRoutePlanning()
+        def model = vrp.report.model
+        def (depot, hub, pickup, delivery) = model.nodes.toList()
+        def sol = new Solution(model)
+        sol.addRoute([depot, pickup, hub.createTransferOperation('1', delivery), depot] as Node[])
+        sol.addRoute([depot, hub.createTransferOperation('1', pickup), delivery, depot] as Node[])
         def copy = sol.copy()
-        def depot = sol.model.nodes[0]
 
         when:
         copy.deleteRoute(0)
@@ -452,26 +503,27 @@ class HubSpec extends Specification {
         sol.hasTransfers()
     }
 
-    private static Solution mixedTransferPlan(Map options = [:]) {
+    private static XFVRP mixedTransferVrp(Map options = [:]) {
         def shipmentPositions = ['1': [1, 2], '2': [1, 4], '3': [2, 4], '4': [3, 12], '5': [10, 3]]
         def hubs = [
                 HA: [position: 5, capacity: [2, 0.5], delay: options.getOrDefault('haDelay', 2)],
                 HB: [position: 11, capacity: options.getOrDefault('hbCapacity', [2, 0.5]), delay: 3,
                      windows: options.getOrDefault('hbWindows', [[0, 200]])]
         ]
-        def model = transferModel(shipmentPositions, hubs, [
+        def vrp = transferVrp(shipmentPositions, hubs, [
                 windows: ['+4': [18, 200], '-4': [0, options.getOrDefault('delivery4Close', 200)]],
                 vehicleCapacity: options.getOrDefault('vehicleCapacity', [3, 1.5]),
                 maxWaiting: options.getOrDefault('maxWaiting', 100)
         ])
-        def nachlaufWest = ['D', '+HA3', '+HA5', '-3', '-5', 'D']
-        def hauptlaufNachWesten = ['D', '+HB5', '-HA5', 'D']
-        def gemischteOsttour = ['D', '+5', '+HB4', '-HB5', '-4', 'D']
-        def hauptlaufNachOsten = ['D', '+HA4', '-HB4', 'D']
-        def vorlaufWestMitDirektzustellung = ['D', '+2', '+3', '+4', '-2', '-HA3', '-HA4', 'D']
-        def direkttour = ['D', '+1', '-1', 'D']
-        return plan(model, [nachlaufWest, hauptlaufNachWesten, gemischteOsttour, hauptlaufNachOsten,
-                            vorlaufWestMitDirektzustellung, direkttour])
+        vrp.parameters.setPredefinedSolutionString('''{
+            (HA,HA:LOAD:5,-3,-5),
+            (HB:LOAD:5,HA:UNLOAD:5),
+            (+5,HB:LOAD:4,HB:UNLOAD:5,-4),
+            (HA:LOAD:4,HB:UNLOAD:4),
+            (+2,+3,+4,-2,HA,HA:UNLOAD:4),
+            (+1,-1)
+        }''')
+        return vrp
     }
 
     private static Map stopTimes(String id, int drive, int arrival, int start, int departure) {
@@ -496,11 +548,13 @@ class HubSpec extends Specification {
     }
 
     /** Creates a PDP fixture with integer travel times and different load and unload durations. */
-    private static XFVRPModel transferModel(Map shipmentPositions, Map hubs, Map options = [:]) {
-        def importer = new FlexiImporter()
-        importer.getDepotData().setExternID('D')
+    private static XFVRP transferVrp(Map shipmentPositions, Map hubs, Map options = [:]) {
+        def vrp = new XFVRP()
+        vrp.setMetric(new EucledianMetric())
+        vrp.parameters.setWithPDP(true)
+        vrp.addDepot().setExternID('D')
         hubs.each { id, settings ->
-            def hub = importer.getHubData().setExternID(id).setXlong(settings.position).setHubType(HubType.TRANSSHIPMENT)
+            def hub = vrp.addHub().setExternID(id).setXlong(settings.position).setHubType(HubType.TRANSSHIPMENT)
                     .setStorageCapacity(settings.capacity as float[]).setTransferDelay(settings.delay)
             settings.getOrDefault('windows', [[0, 200]]).each { open, close -> hub.setTimeWindow(open, close) }
         }
@@ -508,44 +562,16 @@ class HubSpec extends Specification {
         shipmentPositions.each { id, positions ->
             def pickup = '+' + id
             def delivery = '-' + id
-            importer.getCustomerData().setExternID(pickup).setXlong(positions[0]).setShipID(id)
+            vrp.addCustomer().setExternID(pickup).setXlong(positions[0]).setShipID(id)
                     .setLoadType(LoadType.PICKUP).setServiceTime(5).setDemand([1, 0.5] as float[])
                     .setTimeWindow(windows.getOrDefault(pickup, [0, 200]) as float[])
-            importer.getCustomerData().setExternID(delivery).setXlong(positions[1]).setShipID(id)
+            vrp.addCustomer().setExternID(delivery).setXlong(positions[1]).setShipID(id)
                     .setLoadType(LoadType.DELIVERY).setServiceTime(2).setDemand([-1, -0.5] as float[])
                     .setTimeWindow(windows.getOrDefault(delivery, [0, 200]) as float[])
         }
-        importer.getVehicleData().setCapacity(options.getOrDefault('vehicleCapacity', [2, 2]) as float[])
+        vrp.addVehicle().setCapacity(options.getOrDefault('vehicleCapacity', [2, 2]) as float[])
                 .setMaxWaitingTime(options.getOrDefault('maxWaiting', 100))
-        importer.finishImport()
-        def status = new StatusManager()
-        def vehicles = importer.vehicles
-        def params = new XFVRPParameter()
-        params.setWithPDP(true)
-        return new ModelBuilder().build(importer.getNodes(vehicles, status), importer.compartmentTypes,
-                vehicles[0], new EucledianMetric(), params, status)
-    }
-
-    /** Converts named stops into fixed routes; +HA4 and -HA4 are the two operations for shipment 4 at HA. */
-    private static Solution plan(XFVRPModel model, List<List<String>> orders) {
-        def stops = model.nodes.collectEntries { [(it.externID): it] }
-        def solution = new Solution(model)
-        orders.each { route -> solution.addRoute(route.collect { resolveStop(stops, it) } as Node[]) }
-        return solution
-    }
-
-    private static Node resolveStop(Map<String, Node> stops, String id) {
-        if (stops.containsKey(id)) {
-            return stops[id]
-        }
-        def operation = id =~ /^([+-])(H[A-Z]*)(\d+)$/
-        if (!operation.matches()) {
-            throw new IllegalArgumentException("Unknown test stop: $id")
-        }
-        def direction = operation.group(1)
-        def hub = operation.group(2)
-        def shipment = operation.group(3)
-        return stops[hub].createTransferOperation(hub + shipment, stops[direction + shipment])
+        return vrp
     }
 
     private static XFVRP createVrp(List<Integer> capacity) {

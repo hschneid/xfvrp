@@ -243,10 +243,26 @@ xfvrp.addOptType(XFVRPOptTypes.NONE);
 ```
 
 The preset uses external node IDs. Missing shipment endpoints are added to the same route as
-their specified counterparts; only explicitly split endpoints require a transfer. A hub ID marks
-a possible transfer position, not a visit on its own. A transfer preset currently requires one
-depot, one vehicle type, and no optimizer other than `NONE`. An infeasible preset raises an input
-error instead of returning a partial report. Classical VRP presets are unchanged.
+their specified counterparts; only explicitly split endpoints require a transfer. A bare hub ID
+marks a possible position for an inferred transfer, not a visit on its own.
+
+To fix a mainline from `HA` to `HB` for shipment `1`, specify the individual operations:
+
+```java
+xfvrp.getParameters().setPredefinedSolutionString(
+    "{(+1,HA:UNLOAD:1),(HA:LOAD:1,HB:UNLOAD:1),(HB:LOAD:1,-1)}");
+```
+
+`hub:LOAD:shipment` and `hub:UNLOAD:shipment` use the hub's external ID and the shipment ID
+set with `setShipID(...)`. The hub ID in these markers cannot contain `:`. Operations keep their
+preset order, including on mainline routes without customer stops. For a shipment with explicit
+operations, both customer endpoints must be on different preset routes and every handoff must
+have one unload and one load at the same hub on different routes. The planner does not infer
+missing operations for that shipment.
+
+A transfer preset currently requires one depot, one vehicle type, and no optimizer other than
+`NONE`. An infeasible preset raises an input error instead of returning a partial report.
+Classical VRP presets are unchanged.
 
 ### Compartment Types
 

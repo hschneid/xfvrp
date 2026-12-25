@@ -79,11 +79,9 @@ public final class PDPPresetSolutionBuilder {
 
     /** Adds missing endpoints in preset order and gives untouched shipments their own direct routes. */
     private List<List<Node>> completeRoutes(XFVRPModel model, PDPPreset preset, EvaluationService evaluator) {
-        var shipments = new HashMap<String, Shipment>();
         var depots = new HashMap<String, Node>();
-        for (var shipment : preset.shipments()) {
+        for (var shipment : preset.shipments().values()) {
             var id = shipment.pickup().getShipID();
-            shipments.put(id, shipment);
             depots.put(id, directDepot(model, shipment, evaluator));
         }
 
@@ -99,18 +97,18 @@ public final class PDPPresetSolutionBuilder {
             }
             var route = new ArrayList<Node>();
             route.add(start);
-            addMissingEndpoints(route, stops, shipments, preset, LoadType.DELIVERY);
+            addMissingEndpoints(route, stops, preset, LoadType.DELIVERY);
             for (var stop : stops) {
                 if (stop.getSiteType() != SiteType.DEPOT) {
                     route.add(stop);
                 }
             }
-            addMissingEndpoints(route, stops, shipments, preset, LoadType.PICKUP);
+            addMissingEndpoints(route, stops, preset, LoadType.PICKUP);
             route.add(end);
             routes.add(route);
         }
 
-        for (var shipment : preset.shipments()) {
+        for (var shipment : preset.shipments().values()) {
             var from = preset.routeOf(shipment.pickup());
             var to = preset.routeOf(shipment.delivery());
             if (from == null && to == null) {
@@ -126,13 +124,12 @@ public final class PDPPresetSolutionBuilder {
         return routes;
     }
 
-    private void addMissingEndpoints(List<Node> route, List<Node> stops, Map<String, Shipment> shipments,
-                                     PDPPreset preset, LoadType given) {
+    private void addMissingEndpoints(List<Node> route, List<Node> stops, PDPPreset preset, LoadType given) {
         for (var stop : stops) {
             if (stop.getSiteType() != SiteType.CUSTOMER || stop.getLoadType() != given) {
                 continue;
             }
-            var shipment = shipments.get(stop.getShipID());
+            var shipment = preset.shipments().get(stop.getShipID());
             var other = shipment.pickup();
             if (given == LoadType.PICKUP) {
                 other = shipment.delivery();
@@ -157,14 +154,11 @@ public final class PDPPresetSolutionBuilder {
         throw invalid("Shipment " + pickup.getShipID() + " cannot be transported directly.");
     }
 
-    /** Lists the permitted hub choices in pickup order for explicitly split shipments. */
+    /** Lists hub choices in pickup order for split shipments without fixed operations. */
     private List<List<Choice>> transferChoices(XFVRPModel model, PDPPreset preset, List<List<Node>> routes) {
-        var split = preset.shipments().stream().filter(shipment -> {
-            var from = preset.routeOf(shipment.pickup());
-            var to = preset.routeOf(shipment.delivery());
-            return from != null && to != null && !from.equals(to);
-        }).sorted(Comparator.comparingInt((Shipment s) -> preset.routeOf(s.pickup()))
-                .thenComparingInt(s -> routes.get(preset.routeOf(s.pickup())).indexOf(s.pickup()))).toList();
+        var split = preset.shipments().values().stream().filter(preset::needsHubChoice)
+                .sorted(Comparator.comparingInt((Shipment s) -> preset.routeOf(s.pickup()))
+                        .thenComparingInt(s -> routes.get(preset.routeOf(s.pickup())).indexOf(s.pickup()))).toList();
         return split.stream().map(shipment -> choicesFor(model, preset, routes, shipment)).toList();
     }
 
@@ -192,13 +186,13 @@ public final class PDPPresetSolutionBuilder {
         return choices;
     }
 
-    /** Records all named hubs and their first usable marker on the shipment's side of the route. */
+    /** Records bare hub markers and their first usable position on the shipment's side of the route. */
     private Markers markers(List<Node> route, int from, int to) {
         var hubs = new LinkedHashSet<Node>();
         var positions = new LinkedHashMap<Node, Integer>();
         for (int i = 1; i < route.size() - 1; i++) {
             var node = route.get(i);
-            if (node.getHubType() == HubType.TRANSSHIPMENT) {
+            if (node.getHubType() == HubType.TRANSSHIPMENT && node.getTransferId() == null) {
                 hubs.add(node);
                 if (i >= from && i < to) {
                     positions.putIfAbsent(node, i);
@@ -268,7 +262,7 @@ public final class PDPPresetSolutionBuilder {
             var node = template.get(i);
             if (node.getSiteType() == SiteType.DEPOT) {
                 route.add(Util.createIdNode(node, idx));
-            } else if (node.getSiteType() == SiteType.CUSTOMER) {
+            } else if (node.isServiceStop()) {
                 route.add(node);
             } else {
                 appendOperations(route, visits.get(new Visit(idx, i, true)));
