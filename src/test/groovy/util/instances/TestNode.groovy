@@ -39,6 +39,7 @@ class TestNode {
 				externID,
 				siteType,
 				hubType,
+				null,
 				xlong,
 				ylat,
 				geoId,

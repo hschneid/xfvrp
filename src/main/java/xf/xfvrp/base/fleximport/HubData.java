@@ -4,6 +4,7 @@ import xf.xfvrp.base.HubType;
 import xf.xfvrp.base.LoadType;
 import xf.xfvrp.base.Node;
 import xf.xfvrp.base.SiteType;
+import xf.xfvrp.base.TransshipmentProfile;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.exception.XFVRPExceptionType;
 
@@ -19,6 +20,8 @@ import xf.xfvrp.base.exception.XFVRPExceptionType;
 public class HubData extends NodeData {
 
 	private HubType hubType;
+	private float[] storageCapacity;
+	private Float transferDelay;
 
 	/**
 	 * Sets the hub role. A replenish hub can reset eligible compartments; a transshipment
@@ -26,6 +29,24 @@ public class HubData extends NodeData {
 	 */
 	public HubData setHubType(HubType type) {
 		hubType = type;
+		return this;
+	}
+
+	/**
+	 * Sets the storage limits for a transshipment hub, one finite, nonnegative value per
+	 * compartment. Zero disallows storage in that compartment. The array is copied at import.
+	 */
+	public HubData setStorageCapacity(float[] capacity) {
+		storageCapacity = capacity;
+		return this;
+	}
+
+	/**
+	 * Sets the minimum time between unloading and loading for a transshipment hub.
+	 * This delay defaults to zero and does not include either operation's service time.
+	 */
+	public HubData setTransferDelay(float delay) {
+		transferDelay = delay;
 		return this;
 	}
 
@@ -88,6 +109,7 @@ public class HubData extends NodeData {
 		if (hubType == null) {
 			throw new XFVRPException(XFVRPExceptionType.ILLEGAL_INPUT, "Hub '" + externID + "' requires a hub type.");
 		}
+		var profile = createTransshipmentProfile();
 		checkTimeWindows();
 
 		var load = LoadType.UNDEF;
@@ -100,6 +122,7 @@ public class HubData extends NodeData {
 				externID,
 				SiteType.HUB,
 				hubType,
+				profile,
 				xlong,
 				ylat,
 				geoId,
@@ -112,5 +135,26 @@ public class HubData extends NodeData {
 				"",
 				0
 		);
+	}
+
+	/** Builds and validates the transfer settings once the hub role is known. */
+	private TransshipmentProfile createTransshipmentProfile() {
+		if (hubType != HubType.TRANSSHIPMENT) {
+			if (storageCapacity != null || transferDelay != null) {
+				throw new XFVRPException(XFVRPExceptionType.ILLEGAL_INPUT, "Hub '" + externID
+						+ "': Storage capacity and transfer delay are only allowed for transshipment hubs.");
+			}
+			return null;
+		}
+
+		var delay = 0f;
+		if (transferDelay != null) {
+			delay = transferDelay;
+		}
+		try {
+			return new TransshipmentProfile(storageCapacity, delay);
+		} catch (IllegalArgumentException e) {
+			throw new XFVRPException(XFVRPExceptionType.ILLEGAL_INPUT, "Hub '" + externID + "': " + e.getMessage(), e);
+		}
 	}
 }

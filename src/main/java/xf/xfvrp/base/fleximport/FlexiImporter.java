@@ -6,6 +6,7 @@ import xf.xfvrp.base.Vehicle;
 import xf.xfvrp.base.compartment.CompartmentInitializer;
 import xf.xfvrp.base.compartment.CompartmentType;
 import xf.xfvrp.base.exception.XFVRPException;
+import xf.xfvrp.base.exception.XFVRPExceptionType;
 import xf.xfvrp.base.monitor.StatusManager;
 import xf.xfvrp.base.preset.*;
 
@@ -59,7 +60,8 @@ public class FlexiImporter {
 
 	/**
 	 * Creates the model nodes in depot, hub and customer order. Both hub roles are
-	 * retained as locations, but only replenish hubs provide replenishment.
+	 * retained as locations, but only replenish hubs provide replenishment. Storage
+	 * limits must match the final model compartments and are never padded.
 	 */
 	public Node[] getNodes(Vehicle[] vehicles, StatusManager statusManager) {
 		int idx = 0;
@@ -86,6 +88,7 @@ public class FlexiImporter {
 		// Convert external node data to internal node data
 		// Indexing, replacing, transforming
 		CompartmentInitializer.check(nodes, compartmentTypes, vehicles);
+		checkStorageCompartments(nodes);
 		BlockedVehicleListConverter.convert(nodes, customerList, vehicles, statusManager);
 		BlockNameConverter.convert(nodes, customerList);
 		BlockPositionConverter.convert(nodes, customerList);
@@ -94,6 +97,20 @@ public class FlexiImporter {
 		ShipmentConverter.convert(nodes, customerList);
 		
 		return nodes;
+	}
+
+	/** Validates the storage vector after the vehicle and customer compartments have been resolved. */
+	private void checkStorageCompartments(Node[] nodes) {
+		var start = depotList.size();
+		var expected = compartmentTypes.size();
+		for (int i = start; i < start + hubList.size(); i++) {
+			var hub = nodes[i];
+			var profile = hub.getTransshipmentProfile();
+			if (profile != null && profile.getNbrOfCompartments() != expected) {
+				throw new XFVRPException(XFVRPExceptionType.ILLEGAL_INPUT, "Hub '" + hub.getExternID()
+						+ "': Expected " + expected + " storage capacity values, but got " + profile.getNbrOfCompartments() + ".");
+			}
+		}
 	}
 
 	/**

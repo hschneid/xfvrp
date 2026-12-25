@@ -218,8 +218,19 @@ xfvrp.addHub().setHubType(HubType.REPLENISH).setExternID("R1")
 ```
 
 `HubType.REPLENISH` allows the vehicle to unload and replenish eligible compartments.
-`HubType.TRANSSHIPMENT` can be configured as a candidate location, but transfers between
-routes are not planned yet. Hub events report their role through `getHubType()`.
+For a transshipment hub in a model with two compartments:
+
+```java
+xfvrp.addHub().setHubType(HubType.TRANSSHIPMENT).setExternID("T1")
+     .setXlong(5.0).setYlat(50.0).setTimeWindow(60, 360)
+     .setStorageCapacity(new float[]{12, 0}).setTransferDelay(3);
+```
+
+Transshipment hubs require one finite, nonnegative storage limit per compartment. A zero limit
+disallows storage in that compartment. The transfer delay is the minimum time from the end of
+unloading to the start of loading; it defaults to zero and excludes service time. These settings
+are imported and validated, but transfers between routes are not yet planned or evaluated.
+Hub events report their role through `getHubType()`. See the [transshipment plan](TRANSSHIPMENTS.md).
 
 ### Compartment Types
 

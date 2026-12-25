@@ -43,6 +43,7 @@ public class Node implements Cloneable {
 	private final float xlong, ylat;
 	private SiteType siteType;
 	private final HubType hubType;
+	private final TransshipmentProfile transshipmentProfile;
 
 	private float[] demand;
 
@@ -82,6 +83,7 @@ public class Node implements Cloneable {
 
 		loadType = LoadType.DELIVERY;
 		hubType = null;
+		transshipmentProfile = null;
 		xlong = 0;
 		ylat = 0;
 		timeWindowArr = new float[0][0];
@@ -112,19 +114,20 @@ public class Node implements Cloneable {
 			String shipID,
 			int maxNbrOfRoutes
 			) {
-		this(globalIdx, externID, siteType, null, xlong, ylat, geoId, demand, timeWindow,
+		this(globalIdx, externID, siteType, null, null, xlong, ylat, geoId, demand, timeWindow,
 				serviceTime, serviceTimeForSite, loadType, presetBlockRank, shipID, maxNbrOfRoutes);
 	}
 
 	/**
-	 * Creates a node with its site and load characteristics. A hub type is required for
-	 * hub sites and must not be provided for customers, depots or pauses.
+	 * Creates a node with its site and load characteristics. Only hubs have a hub type,
+	 * and a transshipment profile is required for transshipment hubs only.
 	 */
 	public Node(
 			int globalIdx,
 			String externID,
 			SiteType siteType,
 			HubType hubType,
+			TransshipmentProfile transshipmentProfile,
 			float xlong,
 			float ylat,
 			int geoId,
@@ -140,11 +143,15 @@ public class Node implements Cloneable {
 		if ((siteType == SiteType.HUB) != (hubType != null)) {
 			throw new IllegalArgumentException("A hub type must be provided for hub sites only.");
 		}
+		if ((hubType == HubType.TRANSSHIPMENT) != (transshipmentProfile != null)) {
+			throw new IllegalArgumentException("A transshipment profile must be provided for transshipment hubs only.");
+		}
 
 		this.globalIdx = globalIdx;
 		this.externID = externID;
 		this.siteType = siteType;
 		this.hubType = hubType;
+		this.transshipmentProfile = transshipmentProfile;
 		this.demand = demand;
 		this.timeWindowArr = timeWindow;
 		this.serviceTime = serviceTime;
@@ -198,6 +205,17 @@ public class Node implements Cloneable {
 			return null;
 		}
 		return hubType;
+	}
+
+	/**
+	 * Returns the hub's storage and availability settings, or {@code null} if this node
+	 * is not a transshipment hub, including a pause copied from a hub.
+	 */
+	public TransshipmentProfile getTransshipmentProfile() {
+		if (siteType != SiteType.HUB) {
+			return null;
+		}
+		return transshipmentProfile;
 	}
 
 	/**
