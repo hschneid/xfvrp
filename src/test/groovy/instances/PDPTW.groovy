@@ -1,6 +1,6 @@
 package instances
 
-import spock.lang.Ignore
+
 import spock.lang.Shared
 import spock.lang.Specification
 import xf.xfvrp.XFVRP

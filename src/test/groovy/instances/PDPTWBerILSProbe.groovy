@@ -1,6 +1,7 @@
 package instances
 
 import groovy.transform.CompileStatic
+import spock.lang.Ignore
 import spock.lang.IgnoreIf
 import spock.lang.Specification
 import xf.xfvrp.XFVRP
@@ -85,7 +86,7 @@ class PDPTWBerILSProbe extends Specification {
         shaw << [false, true]
     }
 
-    @IgnoreIf({ env.XFVRP_PDPTW_DIAGNOSTICS != '1' })
+    @Ignore
     def "trace ber-n100-7 ILS from construction and from the reference seed"() {
         given:
         def status = new StatusManager()

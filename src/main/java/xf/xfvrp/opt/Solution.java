@@ -36,12 +36,17 @@ public class Solution implements Iterable<Node[]> {
     // Monotonically increasing route identity counter
     private int nextRouteId = 1;
     private int[] routeIds = new int[]{0};
+    private boolean[] transferRoutes;
+    private int nbrOfTransferRoutes;
 
     public Solution(XFVRPModel model) {
         this.model = model;
 
         if (model != null) {
             nbrRoutesOfDepot = new int[model.getNbrOfDepots()];
+            if (model.hasTransshipmentSites()) {
+                transferRoutes = new boolean[routes.length];
+            }
         }
     }
 
@@ -49,6 +54,7 @@ public class Solution implements Iterable<Node[]> {
         return model;
     }
 
+    /** Returns the route slots for reading. Use the route mutators to keep derived data up to date. */
     public Node[][] getRoutes() {
         return routes;
     }
@@ -78,6 +84,7 @@ public class Solution implements Iterable<Node[]> {
         nbrRoutesOfDepot[routes[routeIndex][0].getIdx()]--;
 
         routes[routeIndex] = new Node[0];
+        updateTransfers(routeIndex, routes[routeIndex]);
 
         totalQuality.sub(routeQualities[routeIndex]);
         routeQualities[routeIndex] = new RouteQuality(0, null);
@@ -94,6 +101,7 @@ public class Solution implements Iterable<Node[]> {
         for (int i = 0; i < routes.length; i++) {
             if (routes[i] == null || routes[i].length == 0) {
                 routes[i] = newRoute;
+                updateTransfers(i, newRoute);
                 routeQualities[i] = new RouteQuality(i, null);
                 routeIds[i] = nextRouteId++;
                 return;
@@ -103,6 +111,7 @@ public class Solution implements Iterable<Node[]> {
         // Otherwise, enlarge routes and place new route at the end
         routes = Arrays.copyOf(routes, routes.length + 1);
         routes[routes.length - 1] = newRoute;
+        updateTransfers(routes.length - 1, newRoute);
 
         routeQualities = Arrays.copyOf(routeQualities, routeQualities.length + 1);
         routeQualities[routeQualities.length - 1] = new RouteQuality(routeQualities.length - 1, null);
@@ -122,6 +131,7 @@ public class Solution implements Iterable<Node[]> {
 
     public void setRoute(int routeIndex, Node[] route) {
         routes[routeIndex] = route;
+        updateTransfers(routeIndex, route);
         routeIds[routeIndex] = nextRouteId++;
     }
 
@@ -165,6 +175,10 @@ public class Solution implements Iterable<Node[]> {
         solution.isOverhang = Arrays.copyOf(isOverhang, isOverhang.length);
         solution.routeIds = Arrays.copyOf(routeIds, routeIds.length);
         solution.nextRouteId = nextRouteId;
+        if (transferRoutes != null) {
+            solution.transferRoutes = transferRoutes.clone();
+            solution.nbrOfTransferRoutes = nbrOfTransferRoutes;
+        }
 
         return solution;
     }
@@ -193,8 +207,10 @@ public class Solution implements Iterable<Node[]> {
     }
 
     /**
-     * Removes unused slots without changing the order, identities or costs of the remaining
-     * routes. Use this only after a search, when previous slot positions are no longer needed.
+     * Shrinks the number of routes so optimization loops do not test unused slots.
+     * This copies routes to the beginning of the array and cuts off the rest, without
+     * changing route order, identities or costs. Use only after a search, when old
+     * slot positions are no longer needed.
      */
     public void compactRoutes() {
         fixateQualities();
@@ -205,27 +221,72 @@ public class Solution implements Iterable<Node[]> {
                 continue;
             }
             if (i != next) {
+                // Move the occupied route to the current empty slot.
                 routes[next] = route;
                 routeQualities[next] = new RouteQuality(next, routeQualities[i]);
                 isOverhang[next] = isOverhang[i];
                 routeIds[next] = routeIds[i];
+                if (transferRoutes != null) {
+                    transferRoutes[next] = transferRoutes[i];
+                }
             }
             next++;
         }
 
         if (next < routes.length) {
+            // Purge all slots after the last non-empty route.
             routes = Arrays.copyOf(routes, next);
             routeQualities = Arrays.copyOf(routeQualities, next);
             isOverhang = Arrays.copyOf(isOverhang, next);
             routeIds = Arrays.copyOf(routeIds, next);
+            if (transferRoutes != null) {
+                transferRoutes = Arrays.copyOf(transferRoutes, next);
+            }
         }
     }
 
-    /** Returns whether any route contains a customer, even if earlier array slots are empty. */
+    /** Returns whether any route serves a customer or transfer, even if earlier slots are empty. */
     public boolean isValid() {
         return Arrays.stream(routes)
                 .flatMap(Arrays::stream)
-                .anyMatch(node -> node.getSiteType() == SiteType.CUSTOMER);
+                .anyMatch(Node::isServiceStop);
+    }
+
+    /** Returns whether the current route slots contain any planned transfers. */
+    public boolean hasTransfers() {
+        return nbrOfTransferRoutes > 0;
+    }
+
+    /** Returns whether a particular route slot contains a planned transfer. */
+    public boolean hasTransfers(int routeIndex) {
+        return transferRoutes != null && transferRoutes[routeIndex];
+    }
+
+    /** Updates just the changed slot, including routes replaced by normalization. */
+    private void updateTransfers(int idx, Node[] route) {
+        if (transferRoutes == null) {
+            return;
+        }
+        if (transferRoutes.length < routes.length) {
+            transferRoutes = Arrays.copyOf(transferRoutes, routes.length);
+        }
+        boolean hasTransfer = false;
+        if (route != null) {
+            for (var node : route) {
+                if (node != null && node.getTransferId() != null) {
+                    hasTransfer = true;
+                    break;
+                }
+            }
+        }
+        if (transferRoutes[idx] != hasTransfer) {
+            if (hasTransfer) {
+                nbrOfTransferRoutes++;
+            } else {
+                nbrOfTransferRoutes--;
+            }
+            transferRoutes[idx] = hasTransfer;
+        }
     }
 
     public String toPrettyString() {

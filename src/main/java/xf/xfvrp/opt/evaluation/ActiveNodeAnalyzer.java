@@ -14,8 +14,11 @@ import static xf.xfvrp.base.SiteType.DEPOT;
 public class ActiveNodeAnalyzer {
 
     /**
-     * Returns the nodes needed for evaluation. Replenish hubs can be redundant next to
-     * depots or other replenish hubs; the same rule does not apply to other hub types.
+     * Searches the route for nodes that can be ignored during evaluation, for example
+     * unused depot markers or unnecessary replenishments. Replenish hubs can be redundant
+     * next to depots or other replenish hubs; the rule does not apply to transfer operations.
+     *
+     * @return the active nodes, in their original route order
      */
     public static Node[] getActiveNodes(Node[] route) {
         boolean[] activeFlags = new boolean[route.length];

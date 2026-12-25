@@ -1,10 +1,6 @@
 package util.instances
 
-import xf.xfvrp.base.HubType
-import xf.xfvrp.base.InvalidReason
-import xf.xfvrp.base.LoadType
-import xf.xfvrp.base.Node
-import xf.xfvrp.base.SiteType
+import xf.xfvrp.base.*
 import xf.xfvrp.base.preset.BlockNameConverter
 
 class TestNode {

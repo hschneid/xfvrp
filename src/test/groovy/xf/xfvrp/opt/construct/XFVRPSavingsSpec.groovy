@@ -4,11 +4,7 @@ import spock.lang.Specification
 import util.instances.TestNode
 import util.instances.TestVehicle
 import util.instances.TestXFVRPModel
-import xf.xfvrp.base.HubType
-import xf.xfvrp.base.LoadType
-import xf.xfvrp.base.Node
-import xf.xfvrp.base.SiteType
-import xf.xfvrp.base.XFVRPModel
+import xf.xfvrp.base.*
 import xf.xfvrp.opt.Solution
 import xf.xfvrp.opt.construct.savings.SavingsDataBag
 import xf.xfvrp.opt.construct.savings.XFVRPSavings

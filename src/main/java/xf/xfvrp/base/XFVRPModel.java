@@ -26,6 +26,7 @@ public class XFVRPModel {
 
 	protected final int nbrOfDepots;
 	private final int nbrOfHubs;
+	private final boolean transshipmentSites;
 	protected final int nbrOfShipments;
 
 	protected final Node[] nodes;
@@ -45,6 +46,7 @@ public class XFVRPModel {
 	protected XFVRPModel() {
 		nbrOfDepots = 0;
 		nbrOfHubs = 0;
+		transshipmentSites = false;
 		nbrOfShipments = 0;
 		nodes = null;
 		metric = null;
@@ -57,9 +59,10 @@ public class XFVRPModel {
 	}
 
 	/**
-	 * Builds an optimization model from nodes ordered by depots, hubs and customers.
-	 * Both hub roles remain in the metric, but only replenish hubs provide replenishment.
-	 * The model contains no solution information.
+	 * Initializes an optimization model with the given input data. It contains the general
+	 * parameters for all optimization procedures and holds no solution information.
+	 * Nodes are ordered by depots, hubs and customers. Both hub roles remain in the metric,
+	 * but only replenish hubs provide replenishment.
 	 */
 	public XFVRPModel(Node[] nodes, CompartmentType[] compartmentTypes, InternalMetric metric, InternalMetric optMetric, Vehicle vehicle, XFVRPParameter parameter) {
 		this.nodes = nodes;
@@ -71,6 +74,7 @@ public class XFVRPModel {
 		// Counts the number of different depots and max block number
 		int nbrOfDepots = 0;
 		int nbrOfHubs = 0;
+		boolean transshipmentSites = false;
 		int nbrOfBlocks = BlockNameConverter.UNDEF_BLOCK_IDX;
 		int maxGlobalNodeIdx = 0;
 		int maxShipmentIdx = 0;
@@ -79,6 +83,7 @@ public class XFVRPModel {
 				nbrOfDepots++;
 			} else if (node.getSiteType() == SiteType.HUB) {
 				nbrOfHubs++;
+				transshipmentSites |= node.getHubType() == HubType.TRANSSHIPMENT;
 			} else if (node.getSiteType() == SiteType.CUSTOMER) {
 				maxShipmentIdx = Math.max(maxShipmentIdx, node.getShipmentIdx());
 			}
@@ -93,6 +98,7 @@ public class XFVRPModel {
 		this.maxGlobalNodeIdx = maxGlobalNodeIdx;
 		this.nbrOfDepots = nbrOfDepots;
 		this.nbrOfHubs = nbrOfHubs;
+		this.transshipmentSites = transshipmentSites;
 		this.nbrOfShipments = maxShipmentIdx + 1;
 
 		this.compartments = compartmentTypes;
@@ -156,6 +162,11 @@ public class XFVRPModel {
 	/** Returns the number of hub nodes between the depots and customers, including all hub roles. */
 	public int getNbrOfHubs() {
 		return nbrOfHubs;
+	}
+
+	/** Reports whether the model contains a site that can participate in planned transfers. */
+	public boolean hasTransshipmentSites() {
+		return transshipmentSites;
 	}
 
 	/**

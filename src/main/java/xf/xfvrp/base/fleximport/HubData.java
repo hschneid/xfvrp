@@ -1,10 +1,6 @@
 package xf.xfvrp.base.fleximport;
 
-import xf.xfvrp.base.HubType;
-import xf.xfvrp.base.LoadType;
-import xf.xfvrp.base.Node;
-import xf.xfvrp.base.SiteType;
-import xf.xfvrp.base.TransshipmentProfile;
+import xf.xfvrp.base.*;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.exception.XFVRPExceptionType;
 
@@ -16,7 +12,16 @@ import xf.xfvrp.base.exception.XFVRPExceptionType;
  * LICENSE file in the root directory of this source tree.
  */
 
-/** Configures a hub location and its role. The role must be set before planning. */
+/**
+ * Defines the fields for a hub location in XFVRP. Setters can be called in any order.
+ * Fields use defaults where possible, but the hub role must be set before planning.
+ *
+ * <p>Each setter returns this data object, so settings can be chained. Setting a value
+ * again replaces the previous value, except for {@link #setTimeWindow(float, float)},
+ * which adds an opening interval. There is no setter to clear the opening interval list.
+ *
+ * @author hschneid
+ */
 public class HubData extends NodeData {
 
 	private HubType hubType;
@@ -50,25 +55,37 @@ public class HubData extends NodeData {
 		return this;
 	}
 
-	/** Sets the external hub ID, which must be unique among the locations in the model. */
+	/**
+	 * Sets the external hub ID, which must be unique among the locations in the model.
+	 * @param externID the external ID to set
+	 */
 	public HubData setExternID(String externID) {
 		this.externID = externID;
 		return this;
 	}
 
-	/** Sets the location ID used by metrics that look up travel data by ID. */
+	/**
+	 * Sets the location ID used by metrics that look up travel data by ID.
+	 * @param geoId the geographic ID to set
+	 */
 	public HubData setGeoId(int geoId) {
 		this.geoId = geoId;
 		return this;
 	}
 
-	/** Sets the hub longitude or X coordinate for coordinate-based metrics. */
+	/**
+	 * Sets the hub longitude or X coordinate for coordinate-based metrics.
+	 * @param xlong the X coordinate to set
+	 */
 	public HubData setXlong(float xlong) {
 		this.xlong = xlong;
 		return this;
 	}
 
-	/** Sets the hub latitude or Y coordinate for coordinate-based metrics. */
+	/**
+	 * Sets the hub latitude or Y coordinate for coordinate-based metrics.
+	 * @param ylat the Y coordinate to set
+	 */
 	public HubData setYlat(float ylat) {
 		this.ylat = ylat;
 		return this;
@@ -80,25 +97,37 @@ public class HubData extends NodeData {
 		return this;
 	}
 
-	/** Sets the start of the first window when configuring it through separate start and end values. */
+	/**
+	 * Sets the start of the first window when configuring it through separate start and end values.
+	 * @param open1 the first opening time to set
+	 */
 	public HubData setOpen1(float open1) {
 		this.open1 = open1;
 		return this;
 	}
 
-	/** Sets the end of the first window when configuring it through separate start and end values. */
+	/**
+	 * Sets the end of the first window when configuring it through separate start and end values.
+	 * @param close1 the first closing time to set
+	 */
 	public HubData setClose1(float close1) {
 		this.close1 = close1;
 		return this;
 	}
 
-	/** Sets the start of the optional second window. */
+	/**
+	 * Sets the start of the optional second window.
+	 * @param open2 the second opening time to set
+	 */
 	public HubData setOpen2(float open2) {
 		this.open2 = open2;
 		return this;
 	}
 
-	/** Sets the end of the optional second window. */
+	/**
+	 * Sets the end of the optional second window.
+	 * @param close2 the second closing time to set
+	 */
 	public HubData setClose2(float close2) {
 		this.close2 = close2;
 		return this;

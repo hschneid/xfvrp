@@ -228,8 +228,9 @@ xfvrp.addHub().setHubType(HubType.TRANSSHIPMENT).setExternID("T1")
 
 Transshipment hubs require one finite, nonnegative storage limit per compartment. A zero limit
 disallows storage in that compartment. The transfer delay is the minimum time from the end of
-unloading to the start of loading; it defaults to zero and excludes service time. These settings
-are imported and validated, but transfers between routes are not yet planned or evaluated.
+unloading to the start of loading; it defaults to zero and excludes service time. Fixed route
+sequences with explicit transfer operations can be evaluated internally. The public planning API
+does not yet construct routes with transfers.
 Hub events report their role through `getHubType()`. See the [transshipment plan](TRANSSHIPMENTS.md).
 
 ### Compartment Types

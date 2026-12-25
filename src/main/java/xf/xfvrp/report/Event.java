@@ -36,6 +36,7 @@ public class Event {
 	private LoadType loadType = LoadType.UNDEF;
 	private final SiteType siteType;
 	private final HubType hubType;
+	private final String transferId;
 	
 	private float arrival = 0;
 	private float departure = 0;
@@ -55,6 +56,7 @@ public class Event {
 		
 		this.siteType = node.getSiteType();
 		this.hubType = node.getHubType();
+		this.transferId = node.getTransferId();
 
 		amounts = node.getDemand();
 	}
@@ -96,6 +98,16 @@ public class Event {
 	/** Returns the role of a hub event, or {@code null} for all other sites. */
 	public HubType getHubType() {
 		return hubType;
+	}
+
+	/** Returns the shared key of a transfer, or {@code null} for other events. */
+	public String getTransferId() {
+		return transferId;
+	}
+
+	/** Returns the beginning of service, excluding waiting time. */
+	public float getServiceStart() {
+		return departure - service;
 	}
 
 	/**

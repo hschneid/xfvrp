@@ -59,9 +59,9 @@ public class FlexiImporter {
 	}
 
 	/**
-	 * Creates the model nodes in depot, hub and customer order. Both hub roles are
-	 * retained as locations, but only replenish hubs provide replenishment. Storage
-	 * limits must match the final model compartments and are never padded.
+	 * Transforms the imported depots, hubs and customers into an array for the internal
+	 * algorithms. Both hub roles are retained as locations, but only replenish hubs
+	 * provide replenishment. Storage limits must match the final model compartments and are never padded.
 	 */
 	public Node[] getNodes(Vehicle[] vehicles, StatusManager statusManager) {
 		int idx = 0;
@@ -73,7 +73,7 @@ public class FlexiImporter {
 			idx++;
 		}
 		
-		// Hubs
+		// Replenishing depots and transshipment sites
 		for (var hub : hubList) {
 			nodes[idx] = hub.createHub(idx);
 			idx++;
@@ -168,7 +168,9 @@ public class FlexiImporter {
 	}
 
 	/**
-	 * Starts a new hub and stores the previously configured hub, if any.
+	 * Returns a data object describing a hub. At a replenish hub, eligible loaded amounts
+	 * are cleared and replenished. Hubs are optional. Starting a new hub stores the
+	 * previously configured one, if any.
 	 * The caller must set the role before the imported nodes are built.
 	 */
 	public HubData getHubData() {

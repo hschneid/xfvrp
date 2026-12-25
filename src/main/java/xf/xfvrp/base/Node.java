@@ -44,6 +44,7 @@ public class Node implements Cloneable {
 	private SiteType siteType;
 	private final HubType hubType;
 	private final TransshipmentProfile transshipmentProfile;
+	private final String transferId;
 
 	private float[] demand;
 
@@ -84,6 +85,7 @@ public class Node implements Cloneable {
 		loadType = LoadType.DELIVERY;
 		hubType = null;
 		transshipmentProfile = null;
+		transferId = null;
 		xlong = 0;
 		ylat = 0;
 		timeWindowArr = new float[0][0];
@@ -96,7 +98,8 @@ public class Node implements Cloneable {
 	}
 
 	/**
-	 * Creates a node that is not a hub. Hub nodes require an explicit hub type.
+	 * Node constructor. All external data of a node are set here.
+	 * Hub nodes use the constructor that accepts an explicit hub type.
 	 */
 	public Node(
 			int globalIdx,
@@ -140,6 +143,14 @@ public class Node implements Cloneable {
 			String shipID,
 			int maxNbrOfRoutes
 	) {
+		this(globalIdx, externID, siteType, hubType, transshipmentProfile, xlong, ylat, geoId, demand,
+				timeWindow, serviceTime, serviceTimeForSite, loadType, presetBlockRank, shipID, maxNbrOfRoutes, null);
+	}
+
+	private Node(int globalIdx, String externID, SiteType siteType, HubType hubType,
+				 TransshipmentProfile transshipmentProfile, float xlong, float ylat, int geoId, float[] demand,
+				 float[][] timeWindow, float serviceTime, float serviceTimeForSite, LoadType loadType,
+				 int presetBlockRank, String shipID, int maxNbrOfRoutes, String transferId) {
 		if ((siteType == SiteType.HUB) != (hubType != null)) {
 			throw new IllegalArgumentException("A hub type must be provided for hub sites only.");
 		}
@@ -152,6 +163,7 @@ public class Node implements Cloneable {
 		this.siteType = siteType;
 		this.hubType = hubType;
 		this.transshipmentProfile = transshipmentProfile;
+		this.transferId = transferId;
 		this.demand = demand;
 		this.timeWindowArr = timeWindow;
 		this.serviceTime = serviceTime;
@@ -163,6 +175,41 @@ public class Node implements Cloneable {
 		this.presetBlockRank = presetBlockRank;
 		this.shipID = shipID;
 		this.maxNbrOfRoutes = maxNbrOfRoutes;
+	}
+
+	/**
+	 * Creates a route operation at this transshipment site using the quantity, direction
+	 * and service duration of a customer endpoint. The operation uses this site's metric
+	 * index and windows; its matching operation on another route must use the same key.
+	 */
+	public Node createTransferOperation(String id, Node endpoint) {
+		if (getHubType() != HubType.TRANSSHIPMENT || transferId != null) {
+			throw new IllegalArgumentException("Transfer operations require a transshipment site.");
+		}
+		if (id == null || id.isBlank() || endpoint.getSiteType() != SiteType.CUSTOMER
+				|| endpoint.getShipID() == null || endpoint.getShipID().isBlank()
+				|| (endpoint.loadType != LoadType.PICKUP && endpoint.loadType != LoadType.DELIVERY)) {
+			throw new IllegalArgumentException("A transfer operation requires a key and a PDP shipment endpoint.");
+		}
+		var op = new Node(globalIdx, externID, siteType, hubType, transshipmentProfile, xlong, ylat, geoId,
+				endpoint.demand.clone(), timeWindowArr, endpoint.serviceTime, serviceTimeForSite,
+				endpoint.loadType, 0, endpoint.shipID, maxNbrOfRoutes, id);
+		op.setIdx(idx);
+		op.setShipmentIdx(endpoint.shipmentIdx);
+		return op;
+	}
+
+	/** Returns the shared key of a planned transfer operation, or {@code null} for other nodes. */
+	public String getTransferId() {
+		if (siteType != SiteType.HUB) {
+			return null;
+		}
+		return transferId;
+	}
+
+	/** Returns whether a node serves a customer or performs a planned transfer, rather than marking a site. */
+	public boolean isServiceStop() {
+		return siteType == SiteType.CUSTOMER || getTransferId() != null;
 	}
 
 	/**
@@ -315,6 +362,18 @@ public class Node implements Cloneable {
 		return timeWindowArr[timeWindowArr.length - 1];
 	}
 
+	/** Finds the first start that fits the entire operation, or infinity if no window can fit it. */
+	public float findServiceStart(float earliest, float duration) {
+		var best = Float.POSITIVE_INFINITY;
+		for (var window : timeWindowArr) {
+			var start = Math.max(earliest, window[0]);
+			if (start + duration <= window[1]) {
+				best = Math.min(start, best);
+			}
+		}
+		return best;
+	}
+
 	public int getDepotId() {
 		return depotId ;
 	}
@@ -451,11 +510,19 @@ public class Node implements Cloneable {
 		if (this == o) return true;
 		if (o == null || getClass() != o.getClass()) return false;
 		Node node = (Node) o;
+		if (transferId != null || node.transferId != null) {
+			if (!Objects.equals(transferId, node.transferId) || loadType != node.loadType) {
+				return false;
+			}
+		}
 		return idx == node.idx && globalIdx == node.globalIdx && externID.equals(node.externID);
 	}
 
 	@Override
 	public int hashCode() {
+		if (transferId != null) {
+			return Objects.hash(externID, idx, globalIdx, transferId, loadType);
+		}
 		return Objects.hash(externID, idx, globalIdx);
 	}
 

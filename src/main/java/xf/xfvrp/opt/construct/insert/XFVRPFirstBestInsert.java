@@ -36,9 +36,11 @@ public class XFVRPFirstBestInsert extends XFVRPOptBase {
     /**
      * Builds routes by inserting customers, leaving hubs outside the customer set.
      * Replenish sites are available through the route templates.
+     * @see XFVRPOptBase#execute(Solution)
      */
     @Override
     public Solution execute(Solution input) throws XFVRPException {
+        // Retrieve the customer nodes from the model's node array.
         var customers = Arrays.asList(input.getModel().getCustomerNodes());
 
         // Init with empty route (attention for multiple depots)

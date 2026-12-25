@@ -23,8 +23,8 @@ import java.util.Map;
 public class StringWriter {
 
 	/**
-	 * Converts a report to text by listing its events. The hub type column is blank
-	 * for non-hub events.
+	 * Converts a report object into a string by listing the values in the events.
+	 * The hub type column is blank for non-hub events.
 	 * 
 	 * @param report Current report
 	 * @return String representation

@@ -45,8 +45,12 @@ public class XFVRPData extends XFVRPBase {
     }
 
     /**
-     * Adds a hub location. Set its role before planning. Replenish hubs can reset eligible
-     * compartments; transshipment hubs are candidate locations until transfer planning is supported.
+     * Returns a hub data object for configuring a new hub location. Calling this method again
+     * finalizes the previously acquired hub data object. Set its role before planning:
+     * replenish hubs can reset eligible compartments; transshipment hubs are candidate
+     * locations until transfer planning is supported.
+     *
+     * @return the data object for the new hub
      */
     public HubData addHub() {
         return importer.getHubData();

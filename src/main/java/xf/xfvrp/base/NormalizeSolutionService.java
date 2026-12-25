@@ -16,8 +16,10 @@ import java.util.List;
 public class NormalizeSolutionService {
 
 	/**
-	 * Removes unused routes and restores depot and replenish templates without moving
-	 * occupied routes to different array indices. Empty slots can be reused.
+	 * Normalizes the solution by removing empty routes and adding an empty route for
+	 * each available depot (multi-depot) and a replenish template when needed.
+	 * The depot IDs of these templates are assigned for reporting. Empty slots can
+	 * be reused without moving occupied routes to different array indices.
 	 */
 	public static Solution normalizeRoute(Solution solution) {
 		removeEmptyRoutes(solution);
@@ -25,8 +27,10 @@ public class NormalizeSolutionService {
 	}
 
 	/**
-	 * Prepares the result for the next optimization. Occupied routes are compacted in order
-	 * before new templates are added, so cached route indices from the search must not be reused.
+	 * Normalizes the solution with additional cleanup before the next optimization.
+	 * Empty slots are really removed by compacting the occupied routes in order,
+	 * then the route templates are restored. Cached route indices from the previous
+	 * search must not be reused after this cleanup.
 	 */
 	public static Solution finishOptimization(Solution solution) {
 		removeEmptyRoutes(solution);
@@ -51,7 +55,7 @@ public class NormalizeSolutionService {
 				continue;
 			}
 
-			// If route contains no customers, remove route
+			// If a route has no customers or planned transfer operations, remove it.
 			if(isEmptyRoute(route)) {
 				solution.deleteRoute(routeIndex);
 				continue;
@@ -82,6 +86,7 @@ public class NormalizeSolutionService {
 
 	private static void addEmptyRoutes(Solution solution) {
 		var model = solution.getModel();
+		// Erzeuge für jedes Depot eine leere Tour.
 		for (int i = 0; i < model.getNbrOfDepots(); i++) {
 			var depot = Util.createIdNode(model.getNodes()[i], i);
 			solution.addRoute(new Node[]{depot, depot});
@@ -105,6 +110,7 @@ public class NormalizeSolutionService {
 			return;
 		}
 
+		// Create an additional empty route with all replenish nodes on it.
 		var route = new Node[hubs.length + 2];
 		var depot = Util.createIdNode(nodes[0], start);
 		route[0] = depot;
@@ -127,6 +133,7 @@ public class NormalizeSolutionService {
 			}
 			var depot = route[0];
 			var idx = depot.getIdx();
+			// If the route is not empty and the depot's route limit is exceeded, mark overhang.
 			if (count[idx] > depot.getMaxNbrOfRoutes()) {
 				overhang[i] = true;
 				count[idx]--;
@@ -138,13 +145,12 @@ public class NormalizeSolutionService {
 		if(route.length <= 2)
 			return true;
 
-		if(route[1].getSiteType() == SiteType.CUSTOMER ||
-				route[route.length - 2].getSiteType() == SiteType.CUSTOMER
+		if(route[1].isServiceStop() || route[route.length - 2].isServiceStop()
 		)
 			return false;
 
 		for (Node node : route) {
-			if (node.getSiteType() == SiteType.CUSTOMER)
+			if (node.isServiceStop())
 				return false;
 		}
 

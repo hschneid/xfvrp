@@ -32,7 +32,8 @@ public class XFVRPSavings extends XFVRPOptBase {
     }
 
     /**
-     * Merges customer routes using Savings. A prepared input solution starts with a depot.
+     * Executes the Savings routing by merging customer routes.
+     * A prepared input solution starts with a depot.
      */
     @Override
     public Solution execute(Solution solution) throws XFVRPException {
