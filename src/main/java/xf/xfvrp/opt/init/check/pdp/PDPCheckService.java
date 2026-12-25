@@ -3,6 +3,9 @@ package xf.xfvrp.opt.init.check.pdp;
 import xf.xfvrp.base.InvalidReason;
 import xf.xfvrp.base.Node;
 import xf.xfvrp.base.XFVRPModel;
+import xf.xfvrp.base.preset.BlockNameConverter;
+import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.evaluation.EvaluationService;
 
 /**
  * Copyright (c) 2012-2026 Holger Schneider
@@ -27,6 +30,20 @@ public class PDPCheckService {
             return false;
 
         return checkTimeWindows(model, depot, pick, deli);
+    }
+
+    /** Checks the trivial direct route without imposing blocks that involve other shipments. */
+    public boolean checkDirect(XFVRPModel model, Node depot, Node pickup, Node delivery, EvaluationService evaluator) {
+        var pick = pickup.copy();
+        var drop = delivery.copy();
+        if (!checkVehicleType(model, pick, drop)) {
+            return false;
+        }
+        pick.setPresetBlockIdx(BlockNameConverter.UNDEF_BLOCK_IDX);
+        drop.setPresetBlockIdx(BlockNameConverter.UNDEF_BLOCK_IDX);
+        var route = new Solution(model);
+        route.addRoute(new Node[]{depot, pick, drop, depot});
+        return evaluator.check(route).getPenalty() == 0;
     }
 
     private boolean checkTimeWindows(XFVRPModel model, Node depot, Node pick, Node deli) {

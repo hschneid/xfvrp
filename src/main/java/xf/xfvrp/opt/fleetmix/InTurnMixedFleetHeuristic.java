@@ -39,6 +39,9 @@ public class InTurnMixedFleetHeuristic extends MixedFleetHeuristicBase implement
     public List<Solution> execute(Node[] nodes, CompartmentType[] compartmentTypes, Vehicle[] vehicles, RoutePlanningFunction routePlanningFunction,
                                   Metric metric, XFVRPParameter parameter, StatusManager statusManager)
             throws XFVRPException {
+        if (hasPDPPreset(parameter)) {
+            return planPDPPreset(nodes, compartmentTypes, vehicles, routePlanningFunction);
+        }
         List<Node> unplannedNodes = Arrays.asList(nodes);
 
         if (fallbackVehicleName != null) {

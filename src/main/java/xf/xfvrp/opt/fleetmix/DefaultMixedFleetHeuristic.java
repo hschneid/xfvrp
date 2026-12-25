@@ -47,6 +47,9 @@ public class DefaultMixedFleetHeuristic extends MixedFleetHeuristicBase implemen
             Metric metric,
             XFVRPParameter parameter,
             StatusManager statusManager) throws XFVRPException {
+        if (hasPDPPreset(parameter)) {
+            return planPDPPreset(nodes, compartmentTypes, vehicles, routePlanningFunction);
+        }
         List<Node> unplannedNodes = Arrays.asList(nodes);
 
         vehicles = VehiclePriorityInitialiser.execute(vehicles);

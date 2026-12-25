@@ -10,6 +10,7 @@ import xf.xfvrp.base.monitor.StatusManager
 import xf.xfvrp.opt.Solution
 import xf.xfvrp.opt.XFVRPOptTypes
 import xf.xfvrp.opt.evaluation.EvaluationService
+import xf.xfvrp.opt.fleetmix.InTurnMixedFleetHeuristic
 import xf.xfvrp.opt.init.ModelBuilder
 import xf.xfvrp.report.Event
 import xf.xfvrp.report.StringWriter
@@ -23,6 +24,7 @@ class HubSpec extends Specification {
         given:
         def vrp = createVrp([5, 7])
         vrp.parameters.setWithPDP(true)
+        vrp.parameters.setPredefinedSolutionString(preset)
         def capacity = [12, 0] as float[]
         def hub = vrp.addHub().setExternID('T').setStorageCapacity(capacity).setHubType(HubType.TRANSSHIPMENT)
                 .setTimeWindow(40, 50).setOpen1(20).setClose1(30)
@@ -52,9 +54,9 @@ class HubSpec extends Specification {
         profile.transferDelay == expectedDelay
 
         where:
-        delay | expectedDelay
-        null  | 0
-        3.5f  | 3.5f
+        preset        | delay | expectedDelay
+        null          | null  | 0
+        '{(P,T,Z)}'   | 3.5f  | 3.5f
     }
 
     def "Rejects invalid hub settings through route planning"() {
@@ -173,7 +175,154 @@ class HubSpec extends Specification {
         report.summary.overloads.toList() == [0, 0]
     }
 
-    // Until XFVRP can build transfer routes itself, the transfer cases start with an internal solution.
+    def "Selects #hub for a forced transfer when #rule"() {
+        given:
+        def vrp = presetVrp(preset, ['1'], [capacityAtHA: capacityAtHA])
+
+        when:
+        vrp.executeRoutePlanning()
+        def report = vrp.report
+        def (unload, load) = report.routes.collectMany { it.events }.findAll { it.transferId != null }
+
+        then:
+        report.routes.collect { it.events*.ID } == [['D', '+1', hub, 'D'], ['D', hub, '-1', 'D']]
+        unload.hubType == HubType.TRANSSHIPMENT
+        load.hubType == HubType.TRANSSHIPMENT
+        unload.loadType == LoadType.DELIVERY
+        load.loadType == LoadType.PICKUP
+        unload.shipID == '1'
+        load.shipID == '1'
+        load.transferId == unload.transferId
+        unload.service == 2
+        load.service == 5
+        load.serviceStart == unload.departure + 2
+
+        where:
+        rule                          | preset                       | capacityAtHA | hub
+        'the hub is shared'           | '{(+1,HB,HA),(HA,-1)}'       | 2            | 'HA'
+        'two hubs are shared'         | '{(+1,HA,HB),(HB,HA,-1)}'    | 2            | 'HA'
+        'the first shared hub is full' | '{(+1,HA,HB),(HA,HB,-1)}'   | 0            | 'HB'
+        'only HB is already in place'  | '{(HA,+1,HB),(HA,HB,-1)}'   | 2            | 'HB'
+        'the shared hub is misplaced'  | '{(HA,+1),(HA,-1)}'         | 2            | 'HA'
+        'the delivery hub is too late' | '{(+1,HA),(-1,HA)}'         | 2            | 'HA'
+        'the routes name different hubs' | '{(+1,HA),(HB,-1)}'       | 2            | 'HA'
+        'only pickup names a hub'     | '{(+1,HA),(-1)}'             | 2            | 'HA'
+        'only delivery names a hub'   | '{(+1),(HA,-1)}'             | 2            | 'HA'
+        'neither route names a hub'   | '{(+1),(-1)}'                | 2            | 'HB'
+    }
+
+    def "Selects a jointly feasible hub combination for multiple preset transfers"() {
+        given:
+        def vrp = presetVrp('{(+2,+1,HA,HB),(HA,HB,-1,-2)}', ['1', '2'], [capacityAtHA: capacityAtHA])
+
+        when:
+        vrp.executeRoutePlanning()
+        def operations = vrp.report.routes.collect { route ->
+            route.events.findAll { it.transferId != null }.collect { it.ID + it.shipID }
+        }
+
+        then:
+        operations == expected
+
+        where:
+        capacityAtHA | expected
+        2            | [['HA2', 'HA1'], ['HA1', 'HA2']]
+        1            | [['HA2', 'HB1'], ['HA2', 'HB1']]
+    }
+
+    def "Rejects cyclic preset operations but allows reciprocal transfers at one hub"() {
+        given:
+        def blocked = presetVrp('{(HA,+1,HA,-2),(HA,+2,HA,-1)}', ['1', '2'])
+        def ordered = presetVrp('{(+1,HA,-2),(+2,HA,-1)}', ['1', '2'])
+
+        when:
+        blocked.executeRoutePlanning()
+
+        then:
+        def error = thrown(XFVRPException)
+        error.type == XFVRPExceptionType.ILLEGAL_INPUT
+        error.message.contains('Cyclic transfer dependencies')
+        blocked.report == null
+
+        when:
+        ordered.executeRoutePlanning()
+
+        then:
+        ordered.report.routes.collect { route -> route.events.collect { stopId(it) } } ==
+                [['D', '+1', '-HA1', '+HA2', '-2', 'D'], ['D', '+2', '-HA2', '+HA1', '-1', 'D']]
+    }
+
+    def "Keeps both transfer routes with the in-turn fleet heuristic"() {
+        given:
+        def vrp = presetVrp('{(+1,HA),(HA,-1)}', ['1'], [vehicleCount: 2, optimizer: null])
+        vrp.parameters.setMixedFleetHeuristic(new InTurnMixedFleetHeuristic())
+
+        when:
+        vrp.executeRoutePlanning()
+        def routes = vrp.report.routes
+        def transfers = routes.collectMany { it.events }.findAll { it.transferId != null }
+
+        then:
+        routes.collect { it.events*.ID } == [['D', '+1', 'HA', 'D'], ['D', 'HA', '-1', 'D']]
+        transfers*.loadType == [LoadType.DELIVERY, LoadType.PICKUP]
+        transfers[0].transferId == transfers[1].transferId
+    }
+
+    def "Rejects an infeasible or unsupported transfer preset: #reason"() {
+        given:
+        def vrp = presetVrp(preset, ['1', '2'], options)
+
+        when:
+        vrp.executeRoutePlanning()
+
+        then:
+        def error = thrown(XFVRPException)
+        error.type == XFVRPExceptionType.ILLEGAL_INPUT
+        error.message.contains(reason)
+        vrp.report == null
+
+        where:
+        preset                | options                              | reason
+        '{(+1,HA,HB),(HA,-1)}' | [capacityAtHA: 0]                    | 'Storage capacity exceeded at hub HA'
+        '{(+1,HA),(HA,-1)}'    | [maxWaiting: 9, pickupClose: 6, deliveryOpen: 30] | 'Shipment 1 cannot be transported directly'
+        '{(+1,HA),(HA,-1)}'    | [vehicleCount: 1]                    | 'Not enough vehicles'
+        '{(+1,HA),(HA,-1)}'    | [optimizer: XFVRPOptTypes.RELOCATE]  | 'XFVRPOptTypes.NONE'
+        '{(+1,HA),(HA,-1)}'    | [secondDepot: true]                  | 'one depot and one vehicle type'
+        '{(+1,HA),(HA,-1)}'    | [secondVehicle: true]                | 'one depot and one vehicle type'
+    }
+
+    private static XFVRP presetVrp(String preset, List<String> shipments, Map options = [:]) {
+        def vrp = new XFVRP()
+        vrp.setMetric(new EucledianMetric())
+        vrp.addDepot().setExternID('D')
+        vrp.addVehicle().setName('V').setCapacity([3] as float[])
+                .setCount(options.getOrDefault('vehicleCount', 10))
+                .setMaxWaitingTime(options.getOrDefault('maxWaiting', 100))
+        if (options.secondDepot) {
+            vrp.addDepot().setExternID('D2')
+        }
+        if (options.secondVehicle) {
+            vrp.addVehicle().setName('W').setCapacity([3] as float[])
+        }
+        vrp.parameters.setWithPDP(true)
+        vrp.parameters.setPredefinedSolutionString(preset)
+        vrp.addOptType(options.getOrDefault('optimizer', XFVRPOptTypes.NONE))
+        vrp.addHub().setExternID('HA').setXlong(11).setHubType(HubType.TRANSSHIPMENT)
+                .setStorageCapacity([options.getOrDefault('capacityAtHA', 2)] as float[]).setTransferDelay(2)
+        vrp.addHub().setExternID('HB').setXlong(4).setHubType(HubType.TRANSSHIPMENT)
+                .setStorageCapacity([2] as float[]).setTransferDelay(2)
+        shipments.each { id ->
+            vrp.addCustomer().setExternID('+' + id).setXlong(1).setShipID(id)
+                    .setLoadType(LoadType.PICKUP).setServiceTime(5).setDemand(1)
+                    .setTimeWindow([0, options.getOrDefault('pickupClose', 100)] as float[])
+            vrp.addCustomer().setExternID('-' + id).setXlong(9).setShipID(id)
+                    .setLoadType(LoadType.DELIVERY).setServiceTime(2).setDemand(-1)
+                    .setTimeWindow([options.getOrDefault('deliveryOpen', 0), 100] as float[])
+        }
+        return vrp
+    }
+
+    // Until XFVRP can build multi-hub routes itself, the mainline and low-level cases start with an internal solution.
 
     def "Six routes serve direct deliveries and transfers in both directions with exact report times"() {
         given:
@@ -277,22 +426,6 @@ class HubSpec extends Specification {
         then:
         result.feasible
         loading.serviceStart == 55
-    }
-
-    def "Only a cycle between operations blocks a reciprocal transfer"() {
-        given:
-        def model = transferModel(['1': [1, 3], '2': [1, 3]], [HA: [position: 2, capacity: [2, 2], delay: 3]])
-        def blocked = plan(model, [['D', '+1', '+HA2', '-HA1', '-2', 'D'], ['D', '+2', '+HA1', '-HA2', '-1', 'D']])
-        def ordered = plan(model, [['D', '+1', '-HA1', '+HA2', '-2', 'D'], ['D', '+2', '-HA2', '+HA1', '-1', 'D']])
-        def service = new EvaluationService()
-
-        when:
-        def failure = service.evaluateTransferPlan(blocked, true)
-
-        then:
-        failure.routes().empty
-        failure.rejection().contains('Cyclic transfer dependencies')
-        service.evaluateTransferPlan(ordered, false).feasible
     }
 
     def "Transfer presence follows route edits, copies and compaction"() {

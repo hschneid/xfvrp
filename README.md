@@ -228,10 +228,25 @@ xfvrp.addHub().setHubType(HubType.TRANSSHIPMENT).setExternID("T1")
 
 Transshipment hubs require one finite, nonnegative storage limit per compartment. A zero limit
 disallows storage in that compartment. The transfer delay is the minimum time from the end of
-unloading to the start of loading; it defaults to zero and excludes service time. Fixed route
-sequences with explicit transfer operations can be evaluated internally. The public planning API
-does not yet construct routes with transfers.
+unloading to the start of loading; it defaults to zero and excludes service time. PDP presets can
+force a one-hub transfer by putting the pickup and delivery of a shipment on separate routes.
 Hub events report their role through `getHubType()`. See the [transshipment plan](TRANSSHIPMENTS.md).
+
+### PDP route presets
+
+With the pickup `+1`, the delivery `-1`, and the transshipment hub `HA` already configured:
+
+```java
+xfvrp.getParameters().setWithPDP(true);
+xfvrp.getParameters().setPredefinedSolutionString("{(+1,HA),(HA,-1)}");
+xfvrp.addOptType(XFVRPOptTypes.NONE);
+```
+
+The preset uses external node IDs. Missing shipment endpoints are added to the same route as
+their specified counterparts; only explicitly split endpoints require a transfer. A hub ID marks
+a possible transfer position, not a visit on its own. A transfer preset currently requires one
+depot, one vehicle type, and no optimizer other than `NONE`. An infeasible preset raises an input
+error instead of returning a partial report. Classical VRP presets are unchanged.
 
 ### Compartment Types
 

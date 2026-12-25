@@ -8,7 +8,6 @@ import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.monitor.StatusManager;
 import xf.xfvrp.base.preset.BlockNameConverter;
 import xf.xfvrp.opt.Solution;
-import xf.xfvrp.opt.init.PresetSolutionBuilder;
 import xf.xfvrp.opt.init.check.vrp.CheckService;
 
 import java.util.*;
@@ -51,7 +50,7 @@ public class VRPInitialSolutionBuilder {
 
         // If user has given a predefined solution
         if (model.getParameter().getPredefinedSolutionString() != null)
-            return new PresetSolutionBuilder().build(customers, model, statusManager);
+            return new VRPPresetSolutionBuilder().build(customers, model, statusManager);
 
         return generateSolution(customers, model);
     }

@@ -21,11 +21,17 @@ import java.util.stream.Collectors;
  **/
 public class PreCheckService {
 
+    /** Checks input nodes, keeping the original endpoints for strict PDP preset validation by the builder. */
     public Node[] precheck(Node[] nodes, Vehicle vehicle, XFVRPParameter parameter) throws XFVRPException {
         checkExternId(nodes);
 
-        if (parameter.isWithPDP())
+        if (parameter.isWithPDP()) {
+            if (parameter.getPredefinedSolutionString() != null) {
+                // The preset builder checks the complete plan, including endpoints omitted from the preset.
+                return nodes;
+            }
             return new PDPPreCheckService().precheck(nodes, vehicle);
+        }
 
         return new VRPPreCheckService().precheck(nodes, vehicle);
     }

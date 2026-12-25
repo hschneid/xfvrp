@@ -1,9 +1,11 @@
 package xf.xfvrp.opt.fleetmix;
 
 import util.collection.ListMap;
+import xf.xfvrp.RoutingDataBag;
 import xf.xfvrp.base.*;
 import xf.xfvrp.base.compartment.CompartmentType;
 import xf.xfvrp.base.exception.XFVRPException;
+import xf.xfvrp.base.exception.XFVRPExceptionType;
 import xf.xfvrp.base.fleximport.InvalidVehicle;
 import xf.xfvrp.base.metric.InternalMetric;
 import xf.xfvrp.base.metric.Metric;
@@ -45,6 +47,40 @@ public abstract class MixedFleetHeuristicBase {
             Metric metric,
             XFVRPParameter parameter,
             StatusManager statusManager) throws XFVRPException;
+
+    static boolean hasPDPPreset(XFVRPParameter parameter) {
+        return parameter.isWithPDP() && parameter.getPredefinedSolutionString() != null;
+    }
+
+    /**
+     * Plans with the full availability of each vehicle type and keeps the first feasible plan intact.
+     * Selecting or reconstructing individual routes could sever transfers or lose their operations.
+     */
+    static List<Solution> planPDPPreset(Node[] nodes, CompartmentType[] compartments, Vehicle[] vehicles,
+                                        RoutePlanningFunction planning) {
+        XFVRPException rejection = null;
+        for (var vehicle : vehicles) {
+            Solution solution;
+            try {
+                solution = planning.apply(new RoutingDataBag(nodes, compartments, vehicle));
+            } catch (XFVRPException e) {
+                if (e.getType() != XFVRPExceptionType.ILLEGAL_INPUT) {
+                    throw e;
+                }
+                rejection = e;
+                continue;
+            }
+            if (solution.hasTransfers() && vehicles.length != 1) {
+                throw new XFVRPException(XFVRPExceptionType.ILLEGAL_INPUT,
+                        "A transfer preset requires one depot and one vehicle type.");
+            }
+            return List.of(solution);
+        }
+        if (rejection != null) {
+            throw rejection;
+        }
+        return List.of();
+    }
 
     /**
      * This method removes customers which are found in the given solution

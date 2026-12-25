@@ -20,8 +20,11 @@ import java.util.stream.Collectors;
  **/
 public class PDPInitialSolutionBuilder {
 
-    /** Creates initial routes for customer shipment pairs, excluding depots and hubs as endpoints. */
+    /** Creates initial routes for customer shipment pairs, completing a model preset when present. */
     public Solution build(XFVRPModel model) {
+        if (model.getParameter().getPredefinedSolutionString() != null) {
+            return new PDPPresetSolutionBuilder().build(model);
+        }
         Map<Integer, Node[]> shipments = getValidNodes(model);
 
         Solution solution = buildSolution(shipments, model);
