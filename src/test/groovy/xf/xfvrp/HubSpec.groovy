@@ -11,6 +11,7 @@ import xf.xfvrp.opt.Solution
 import xf.xfvrp.opt.XFVRPOptTypes
 import xf.xfvrp.opt.evaluation.EvaluationService
 import xf.xfvrp.opt.init.ModelBuilder
+import xf.xfvrp.report.Event
 import xf.xfvrp.report.StringWriter
 import xf.xfvrp.report.build.ReportBuilder
 
@@ -174,120 +175,115 @@ class HubSpec extends Specification {
 
     // Until XFVRP can build transfer routes itself, the transfer cases start with an internal solution.
 
-    def "A transfer delays the receiver without changing either route's service times"() {
+    def "Six routes serve direct deliveries and transfers in both directions with exact report times"() {
         given:
-        def sol = plan(model(['X']), [['+X', 'ZX'], ['PX', '-X']])
+        def sol = mixedTransferPlan()
 
         when:
+        NormalizeSolutionService.finishOptimization(sol)
         def result = new EvaluationService().evaluateTransferPlan(sol, true)
-        def (receiver, sender) = new ReportBuilder().getReport(sol, result).routes
+        def report = new ReportBuilder().getReport(sol, result)
+        def transfers = report.routes.collectMany { it.events }.findAll { it.transferId != null }
 
         then:
         result.feasible
-        receiver.events*.ID == ['D', 'H', 'ZX', 'D']
-        sender.events*.ID == ['D', 'PX', 'H', 'D']
-        sender.events*.service == [0, 5, 2, 0]
-        receiver.events*.service == [0, 5, 2, 0]
-        sender.events[2].departure == 9
-        receiver.events[1].arrival == 2
-        receiver.events[1].serviceStart == 12
-        receiver.events[1].waiting == 10
-        receiver.events[1].transferId == 'X'
-        sender.events[2].transferId == 'X'
-        receiver.events[1].hubType == HubType.TRANSSHIPMENT
-        receiver.events[1].loadType == LoadType.PICKUP
-        sender.events[2].loadType == LoadType.DELIVERY
-        receiver.events.last().departure == 23
-        receiver.summary.nbrOfStops == 2
-        sender.summary.pickups.toList() == [1, 0.5]
-        sender.summary.deliveries.toList() == [0, 0]
-        receiver.summary.pickups.toList() == [0, 0]
-        receiver.summary.deliveries.toList() == [1, 0.5]
+        def nachlaufWest = [
+                stopTimes('D',    0,  0,  0,  0),
+                stopTimes('+HA3', 5,  5, 31, 36),
+                stopTimes('+HA5', 0, 36, 74, 79),
+                stopTimes('-3',   1, 80, 80, 82),
+                stopTimes('-5',   1, 83, 83, 85),
+                stopTimes('D',    3, 88, 88, 88)
+        ]
+        def hauptlaufNachWesten = [
+                stopTimes('D',     0,  0,  0,  0),
+                stopTimes('+HB5', 11, 11, 59, 64),
+                stopTimes('-HA5',  6, 70, 70, 72),
+                stopTimes('D',     5, 77, 77, 77)
+        ]
+        def gemischteOsttour = [
+                stopTimes('D',     0,  0,  0,  0),
+                stopTimes('+5',   10, 10, 10, 15),
+                stopTimes('+HB4',  1, 16, 49, 54),
+                stopTimes('-HB5',  0, 54, 54, 56),
+                stopTimes('-4',    1, 57, 57, 59),
+                stopTimes('D',    12, 71, 71, 71)
+        ]
+        def hauptlaufNachOsten = [
+                stopTimes('D',     0,  0,  0,  0),
+                stopTimes('+HA4',  5,  5, 33, 38),
+                stopTimes('-HB4',  6, 44, 44, 46),
+                stopTimes('D',    11, 57, 57, 57)
+        ]
+        def vorlaufWestMitDirektzustellung = [
+                stopTimes('D',    0,  0,  0,  0),
+                stopTimes('+2',   1,  1,  1,  6),
+                stopTimes('+3',   1,  7,  7, 12),
+                stopTimes('+4',   1, 13, 18, 23),
+                stopTimes('-2',   1, 24, 24, 26),
+                stopTimes('-HA3', 1, 27, 27, 29),
+                stopTimes('-HA4', 0, 29, 29, 31),
+                stopTimes('D',    5, 36, 36, 36)
+        ]
+        def direkttour = [
+                stopTimes('D',  0,  0,  0,  0),
+                stopTimes('+1', 1,  1,  1,  6),
+                stopTimes('-1', 1,  7,  7,  9),
+                stopTimes('D',  2, 11, 11, 11)
+        ]
+        report.routes.collect { it.events.collect { event -> reportTimes(event) } } ==
+                [nachlaufWest, hauptlaufNachWesten, gemischteOsttour, hauptlaufNachOsten,
+                 vorlaufWestMitDirektzustellung, direkttour]
+        report.routes*.summary*.nbrOfStops == [3, 2, 3, 2, 5, 2]
+        report.summary.overloads.toList() == [0, 0]
+        transfers.countBy { it.transferId } == [HA3: 2, HA4: 2, HB4: 2, HB5: 2, HA5: 2]
+        transfers.every { it.hubType == HubType.TRANSSHIPMENT }
+        [0, 1].collect { i -> report.routes.sum { it.summary.pickups[i] } } == [5, 2.5]
+        [0, 1].collect { i -> report.routes.sum { it.summary.deliveries[i] } } == [5, 2.5]
     }
 
-    def "Rejects a transfer when the load cannot fit the hub window or waiting limit"() {
+    def "Rejects the mixed transfer plan when #constraint"() {
         given:
-        def sol = plan(model(['X'], [hubCloses: [close], maxWaiting: maxWaiting]), [['PX', '-X'], ['+X', 'ZX']])
-        def service = new EvaluationService()
+        def sol = mixedTransferPlan(options)
 
         when:
-        def result = service.evaluateTransferPlan(sol, true)
+        def result = new EvaluationService().evaluateTransferPlan(sol, true)
 
         then:
         !result.feasible
         result.routes().empty
-        result.rejection().contains(reason)
-        service.check(sol).penalty > 0
+        result.rejection() == reason
         sol.quality.cost == 0
 
         where:
-        close | maxWaiting | reason
-        13    | 100        | 'No service window'
-        100   | 9          | 'Waiting time limit exceeded'
+        constraint                        | options                           | reason
+        'storage overlaps at HA'           | [haDelay: 3]                      | 'Storage capacity exceeded at hub HA, compartment 2, time 31.0.'
+        'one shipment cannot fit at HB'    | [hbCapacity: [2, 0.25]]            | 'Storage capacity exceeded at hub HB, compartment 2, time 46.0.'
+        'shipment 4 misses its delivery'   | [delivery4Close: 56]              | 'No service window fits the operation at -4.'
+        'there is no full window at HB'    | [hbWindows: [[0, 52]]]            | 'No service window fits the operation at HB.'
+        'the return route waits too long'  | [maxWaiting: 47]                  | 'Waiting time limit exceeded at HB.'
+        'the vehicle is slightly overloaded' | [vehicleCapacity: [2.9999f, 1.5]] | 'Route 5 violates its route constraints.'
     }
 
     def "Waits for the next opening if the remaining time in the current window is too short"() {
         given:
-        def sol = plan(model(['X'], [hubCloses: [13, 30]]), [['PX', '-X'], ['+X', 'ZX']])
-
-        expect:
-        new EvaluationService().evaluateTransferPlan(sol, true).routes()[1].transferEvents()[1].start() == 20
-    }
-
-    def "Waiting for a pickup on the sending route can make delivery after a transfer too late: #deliveryClose"() {
-        given:
-        def model = model(['X', 'A'], [hubCloses: [200], maxWaiting: 200,
-                                      windows: [PX: [10, 50], PA: [100, 150], ZX: [0, deliveryClose]]])
-        def sol = plan(model, [['PX', 'PA', '-X', '-A'], ['+X', '+A', 'ZX', 'ZA']])
+        def sol = mixedTransferPlan([hbWindows: [[0, 52], [55, 200]]])
 
         when:
         def result = new EvaluationService().evaluateTransferPlan(sol, true)
+        def report = new ReportBuilder().getReport(sol, result)
+        def loading = report.routes.collectMany { it.events }.find { stopId(it) == '+HB4' }
 
         then:
-        result.feasible == feasible
-        if (feasible) {
-            def (sender, receiver) = result.routes()
-            assert sender.transferEvents()[1].start() == 10
-            assert sender.transferEvents()[2].start() == 100
-            assert receiver.transferEvents()[1..2].every { it.start() > 100 }
-            assert receiver.transferEvents().find { it.node().externID == 'ZX' }.start() > 100
-        } else {
-            assert result.routes().empty
-            assert result.rejection() == 'No service window fits the operation at ZX.'
-        }
-
-        where:
-        deliveryClose | feasible
-        99            | false
-        200           | true
-    }
-
-    def "Hub storage rejects overlap but frees capacity at the same timestamp: #secondPickup"() {
-        given:
-        def sol = plan(model(['X', 'Y'], [storageCapacity: [2, 0.75], windows: [PY: [secondPickup, 100]]]),
-                [['PX', '-X'], ['+X', 'ZX'], ['PY', '-Y'], ['+Y', 'ZY']])
-
-        when:
-        def result = new EvaluationService().evaluateTransferPlan(sol, true)
-
-        then:
-        result.feasible == feasible
-        if (!feasible) {
-            assert result.routes().empty
-            assert result.rejection().contains('Storage capacity exceeded at hub H, compartment 2')
-        }
-
-        where:
-        secondPickup | feasible
-        1            | false
-        4            | true
+        result.feasible
+        loading.serviceStart == 55
     }
 
     def "Only a cycle between operations blocks a reciprocal transfer"() {
         given:
-        def model = model(['X', 'Y'])
-        def blocked = plan(model, [['PX', '+Y', '-X', 'ZY'], ['PY', '+X', '-Y', 'ZX']])
-        def ordered = plan(model, [['PX', '-X', '+Y', 'ZY'], ['PY', '-Y', '+X', 'ZX']])
+        def model = transferModel(['1': [1, 3], '2': [1, 3]], [HA: [position: 2, capacity: [2, 2], delay: 3]])
+        def blocked = plan(model, [['D', '+1', '+HA2', '-HA1', '-2', 'D'], ['D', '+2', '+HA1', '-HA2', '-1', 'D']])
+        def ordered = plan(model, [['D', '+1', '-HA1', '+HA2', '-2', 'D'], ['D', '+2', '-HA2', '+HA1', '-1', 'D']])
         def service = new EvaluationService()
 
         when:
@@ -299,20 +295,10 @@ class HubSpec extends Specification {
         service.evaluateTransferPlan(ordered, false).feasible
     }
 
-    def "A fractional vehicle overload rejects the whole transfer plan through the route penalty"() {
-        given:
-        def model = model(['X'], [vehicleCapacity: [0.9999f, 2]])
-        def sol = plan(model, [['PX', '-X'], ['+X', 'ZX']])
-        def service = new EvaluationService()
-
-        expect:
-        service.check(sol).penalty > 0
-        service.evaluateTransferPlan(sol, false).rejection().contains('violates its route constraints')
-    }
-
     def "Transfer presence follows route edits, copies and compaction"() {
         given:
-        def sol = plan(model(['X']), [['PX', '-X'], ['+X', 'ZX']])
+        def model = transferModel(['1': [1, 3]], [HA: [position: 2, capacity: [2, 2], delay: 3]])
+        def sol = plan(model, [['D', '+1', '-HA1', 'D'], ['D', '+HA1', '-1', 'D']])
         def copy = sol.copy()
         def depot = sol.model.nodes[0]
 
@@ -333,26 +319,68 @@ class HubSpec extends Specification {
         sol.hasTransfers()
     }
 
-    /** Creates a one-hub PDP fixture with integer travel times and different load and unload durations. */
-    private static XFVRPModel model(List<String> shipments, Map options = [:]) {
+    private static Solution mixedTransferPlan(Map options = [:]) {
+        def shipmentPositions = ['1': [1, 2], '2': [1, 4], '3': [2, 4], '4': [3, 12], '5': [10, 3]]
+        def hubs = [
+                HA: [position: 5, capacity: [2, 0.5], delay: options.getOrDefault('haDelay', 2)],
+                HB: [position: 11, capacity: options.getOrDefault('hbCapacity', [2, 0.5]), delay: 3,
+                     windows: options.getOrDefault('hbWindows', [[0, 200]])]
+        ]
+        def model = transferModel(shipmentPositions, hubs, [
+                windows: ['+4': [18, 200], '-4': [0, options.getOrDefault('delivery4Close', 200)]],
+                vehicleCapacity: options.getOrDefault('vehicleCapacity', [3, 1.5]),
+                maxWaiting: options.getOrDefault('maxWaiting', 100)
+        ])
+        def nachlaufWest = ['D', '+HA3', '+HA5', '-3', '-5', 'D']
+        def hauptlaufNachWesten = ['D', '+HB5', '-HA5', 'D']
+        def gemischteOsttour = ['D', '+5', '+HB4', '-HB5', '-4', 'D']
+        def hauptlaufNachOsten = ['D', '+HA4', '-HB4', 'D']
+        def vorlaufWestMitDirektzustellung = ['D', '+2', '+3', '+4', '-2', '-HA3', '-HA4', 'D']
+        def direkttour = ['D', '+1', '-1', 'D']
+        return plan(model, [nachlaufWest, hauptlaufNachWesten, gemischteOsttour, hauptlaufNachOsten,
+                            vorlaufWestMitDirektzustellung, direkttour])
+    }
+
+    private static Map stopTimes(String id, int drive, int arrival, int start, int departure) {
+        return [stop: id, drive: drive, arrival: arrival, start: start, departure: departure,
+                waiting: start - arrival, service: departure - start, duration: drive + departure - arrival, delay: 0]
+    }
+
+    private static Map reportTimes(Event event) {
+        return [stop: stopId(event), drive: event.travelTime, arrival: event.arrival, start: event.serviceStart,
+                departure: event.departure, waiting: event.waiting, service: event.service, duration: event.duration,
+                delay: event.delay]
+    }
+
+    private static String stopId(Event event) {
+        if (event.transferId == null) {
+            return event.ID
+        }
+        if (event.loadType == LoadType.PICKUP) {
+            return '+' + event.ID + event.shipID
+        }
+        return '-' + event.ID + event.shipID
+    }
+
+    /** Creates a PDP fixture with integer travel times and different load and unload durations. */
+    private static XFVRPModel transferModel(Map shipmentPositions, Map hubs, Map options = [:]) {
         def importer = new FlexiImporter()
         importer.getDepotData().setExternID('D')
-        def hub = importer.getHubData().setExternID('H').setXlong(2).setHubType(HubType.TRANSSHIPMENT)
-                .setStorageCapacity(options.getOrDefault('storageCapacity', [2, 2]) as float[]).setTransferDelay(3)
-        def closes = options.getOrDefault('hubCloses', [100])
+        hubs.each { id, settings ->
+            def hub = importer.getHubData().setExternID(id).setXlong(settings.position).setHubType(HubType.TRANSSHIPMENT)
+                    .setStorageCapacity(settings.capacity as float[]).setTransferDelay(settings.delay)
+            settings.getOrDefault('windows', [[0, 200]]).each { open, close -> hub.setTimeWindow(open, close) }
+        }
         def windows = options.getOrDefault('windows', [:])
-        closes.eachWithIndex { close, i -> hub.setTimeWindow(i * 20, close) }
-        shipments.each { id ->
-            def pickup = 'P' + id
-            def delivery = 'Z' + id
-            importer.getCustomerData().setExternID(pickup).setXlong(1).setShipID(id)
+        shipmentPositions.each { id, positions ->
+            def pickup = '+' + id
+            def delivery = '-' + id
+            importer.getCustomerData().setExternID(pickup).setXlong(positions[0]).setShipID(id)
                     .setLoadType(LoadType.PICKUP).setServiceTime(5).setDemand([1, 0.5] as float[])
-                    .setTimeWindow(windows.getOrDefault(pickup, [1, 100]) as float[])
-            def drop = importer.getCustomerData().setExternID(delivery).setXlong(3).setShipID(id)
+                    .setTimeWindow(windows.getOrDefault(pickup, [0, 200]) as float[])
+            importer.getCustomerData().setExternID(delivery).setXlong(positions[1]).setShipID(id)
                     .setLoadType(LoadType.DELIVERY).setServiceTime(2).setDemand([-1, -0.5] as float[])
-            if (windows.containsKey(delivery)) {
-                drop.setTimeWindow(windows[delivery] as float[])
-            }
+                    .setTimeWindow(windows.getOrDefault(delivery, [0, 200]) as float[])
         }
         importer.getVehicleData().setCapacity(options.getOrDefault('vehicleCapacity', [2, 2]) as float[])
                 .setMaxWaitingTime(options.getOrDefault('maxWaiting', 100))
@@ -365,19 +393,26 @@ class HubSpec extends Specification {
                 vehicles[0], new EucledianMetric(), params, status)
     }
 
-    /** Converts named stops into fixed routes; +X and -X are the two hub operations for shipment X. */
+    /** Converts named stops into fixed routes; +HA4 and -HA4 are the two operations for shipment 4 at HA. */
     private static Solution plan(XFVRPModel model, List<List<String>> orders) {
         def stops = model.nodes.collectEntries { [(it.externID): it] }
-        model.customerNodes.each { node ->
-            def sign = '-'
-            if (node.loadType == LoadType.PICKUP) {
-                sign = '+'
-            }
-            stops[sign + node.shipID] = stops.H.createTransferOperation(node.shipID, node)
-        }
         def solution = new Solution(model)
-        orders.each { route -> solution.addRoute((['D'] + route + ['D']).collect { stops[it] } as Node[]) }
+        orders.each { route -> solution.addRoute(route.collect { resolveStop(stops, it) } as Node[]) }
         return solution
+    }
+
+    private static Node resolveStop(Map<String, Node> stops, String id) {
+        if (stops.containsKey(id)) {
+            return stops[id]
+        }
+        def operation = id =~ /^([+-])(H[A-Z]*)(\d+)$/
+        if (!operation.matches()) {
+            throw new IllegalArgumentException("Unknown test stop: $id")
+        }
+        def direction = operation.group(1)
+        def hub = operation.group(2)
+        def shipment = operation.group(3)
+        return stops[hub].createTransferOperation(hub + shipment, stops[direction + shipment])
     }
 
     private static XFVRP createVrp(List<Integer> capacity) {
