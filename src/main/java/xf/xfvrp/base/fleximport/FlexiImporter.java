@@ -6,6 +6,7 @@ import xf.xfvrp.base.Vehicle;
 import xf.xfvrp.base.compartment.CompartmentInitializer;
 import xf.xfvrp.base.compartment.CompartmentType;
 import xf.xfvrp.base.exception.XFVRPException;
+import xf.xfvrp.base.exception.XFVRPExceptionType;
 import xf.xfvrp.base.monitor.StatusManager;
 import xf.xfvrp.base.preset.*;
 
@@ -37,7 +38,7 @@ public class FlexiImporter {
 
 	private final List<DepotData> depotList = new ArrayList<>();
 	private final List<CustomerData> customerList = new ArrayList<>();
-	private final List<ReplenishData> replenishList = new ArrayList<>();
+	private final List<HubData> hubList = new ArrayList<>();
 	private final List<VehicleData> vehicleList = new ArrayList<>();
 	private final List<CompartmentType> compartmentTypes = new ArrayList<>();
 
@@ -45,7 +46,7 @@ public class FlexiImporter {
 
 	private DepotData lastDepotData = null;
 	private CustomerData lastCustomerData = null;
-	private ReplenishData lastReplenishData = null;
+	private HubData lastHubData = null;
 	private VehicleData lastVehicleData = null;
 
 	/**
@@ -58,13 +59,13 @@ public class FlexiImporter {
 	}
 
 	/**
-	 * Transforms the imported nodes (depots, customers and replenishments)
-	 * into an array. This is used by internal algorithm to gather the
-	 * imported data.
+	 * Transforms the imported depots, hubs and customers into an array for the internal
+	 * algorithms. Both hub roles are retained as locations, but only replenish hubs
+	 * provide replenishment. Storage limits must match the final model compartments and are never padded.
 	 */
 	public Node[] getNodes(Vehicle[] vehicles, StatusManager statusManager) {
 		int idx = 0;
-		Node[] nodes = new Node[depotList.size() + replenishList.size() + customerList.size()];
+		Node[] nodes = new Node[depotList.size() + hubList.size() + customerList.size()];
 	
 		// Depots
 		for (DepotData dep : depotList) {
@@ -72,9 +73,9 @@ public class FlexiImporter {
 			idx++;
 		}
 		
-		// Replenishing depots
-		for (ReplenishData rep : replenishList) {
-			nodes[idx] = rep.createReplenishment(idx);
+		// Replenishing depots and transshipment sites
+		for (var hub : hubList) {
+			nodes[idx] = hub.createHub(idx);
 			idx++;
 		}
 	
@@ -87,6 +88,7 @@ public class FlexiImporter {
 		// Convert external node data to internal node data
 		// Indexing, replacing, transforming
 		CompartmentInitializer.check(nodes, compartmentTypes, vehicles);
+		checkStorageCompartments(nodes);
 		BlockedVehicleListConverter.convert(nodes, customerList, vehicles, statusManager);
 		BlockNameConverter.convert(nodes, customerList);
 		BlockPositionConverter.convert(nodes, customerList);
@@ -95,6 +97,20 @@ public class FlexiImporter {
 		ShipmentConverter.convert(nodes, customerList);
 		
 		return nodes;
+	}
+
+	/** Validates the storage vector after the vehicle and customer compartments have been resolved. */
+	private void checkStorageCompartments(Node[] nodes) {
+		var start = depotList.size();
+		var expected = compartmentTypes.size();
+		for (int i = start; i < start + hubList.size(); i++) {
+			var hub = nodes[i];
+			var profile = hub.getTransshipmentProfile();
+			if (profile != null && profile.getNbrOfCompartments() != expected) {
+				throw new XFVRPException(XFVRPExceptionType.ILLEGAL_INPUT, "Hub '" + hub.getExternID()
+						+ "': Expected " + expected + " storage capacity values, but got " + profile.getNbrOfCompartments() + ".");
+			}
+		}
 	}
 
 	/**
@@ -107,14 +123,15 @@ public class FlexiImporter {
 			depotList.add(lastDepotData);
 		if(lastCustomerData != null)
 			customerList.add(lastCustomerData);
-		if(lastReplenishData != null)
-			replenishList.add(lastReplenishData);
+		if (lastHubData != null) {
+			hubList.add(lastHubData);
+		}
 		if(lastVehicleData != null)
 			vehicleList.add(lastVehicleData);
 
 		lastDepotData = null;
 		lastCustomerData = null;
-		lastReplenishData = null;
+		lastHubData = null;
 		lastVehicleData = null;
 	}
 
@@ -151,18 +168,17 @@ public class FlexiImporter {
 	}
 
 	/**
-	 * Returns a data object, which describes a replenishment node. At
-	 * a replenishment node, the loaded amounts are cleared.
-	 *
-	 * Replenishment nodes are optional.
+	 * Returns a data object describing a hub. At a replenish hub, eligible loaded amounts
+	 * are cleared and replenished. Hubs are optional. Starting a new hub stores the
+	 * previously configured one, if any.
+	 * The caller must set the role before the imported nodes are built.
 	 */
-	public ReplenishData getReplenishData() {
-		if(lastReplenishData != null)
-			replenishList.add(lastReplenishData);
-
-		lastReplenishData = new ReplenishData();
-
-		return lastReplenishData;
+	public HubData getHubData() {
+		if (lastHubData != null) {
+			hubList.add(lastHubData);
+		}
+		lastHubData = new HubData();
+		return lastHubData;
 	}
 
 	/**

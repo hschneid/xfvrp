@@ -37,13 +37,14 @@ public class XFPDPFirstBestInsert extends XFVRPOptBase {
     private static final int PICKUP = 0;
     private static final int DELIVERY = 1;
 
-    /*
-     * (non-Javadoc)
-     * @see de.fhg.iml.vlog.xftour.model.XFBase#execute(de.fhg.iml.vlog.xftour.model.XFNode[])
+    /**
+     * Builds routes by inserting complete pickup and delivery pairs. Each pair stays
+     * on one route; hubs are not shipment endpoints.
+     * @see XFVRPOptBase#execute(Solution)
      */
     @Override
     public Solution execute(Solution input) throws XFVRPException {
-        List<Node[]> shipments = getShipments(input.getModel());
+        var shipments = getShipments(input.getModel());
 
         // Init with empty route (attention for multiple depots)
         Solution solution = initNewSolution(input.getModel());
@@ -58,8 +59,7 @@ public class XFPDPFirstBestInsert extends XFVRPOptBase {
         for (int i = 0; i < model.getParameter().getILSLoops(); i++)
             reinsertNodes(solution, shipments);
 
-        NormalizeSolutionService.normalizeRouteWithCleanup(solution);
-        return solution;
+        return NormalizeSolutionService.finishOptimization(solution);
     }
 
     /**

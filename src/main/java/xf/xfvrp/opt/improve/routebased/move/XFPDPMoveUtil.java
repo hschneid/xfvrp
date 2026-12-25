@@ -52,7 +52,7 @@ public class XFPDPMoveUtil {
 
         if (srcRouteIdx != dstRouteIdx) {
             solution.setRoute(srcRouteIdx, remove(srcRoute, srcPickPos, srcDeliPos));
-            solution.setRoute(dstRouteIdx, add(dstRoute, srcRoute[srcPickPos], srcRoute[srcDeliPos], dstPickPos, dstDeliPos));
+            solution.setRoute(dstRouteIdx, insertPair(dstRoute, srcRoute[srcPickPos], srcRoute[srcDeliPos], dstPickPos, dstDeliPos));
 
             return new Node[][]{
                     srcRoute,
@@ -80,7 +80,11 @@ public class XFPDPMoveUtil {
         return arr;
     }
 
-    private static Node[] add(Node[] orig, Node pickup, Node delivery, int pickupPos, int deliveryPos) {
+    /**
+     * Inserts a pair before the given positions in the original route. Equal positions
+     * insert the pickup and delivery consecutively, in that order.
+     */
+    public static Node[] insertPair(Node[] orig, Node pickup, Node delivery, int pickupPos, int deliveryPos) {
         Node[] arr = new Node[orig.length + 2];
 
         System.arraycopy(orig, 0, arr, 0, pickupPos);

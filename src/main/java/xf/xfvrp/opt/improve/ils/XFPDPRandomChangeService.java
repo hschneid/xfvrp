@@ -8,7 +8,6 @@ import xf.xfvrp.opt.Solution;
 import xf.xfvrp.opt.XFVRPOptBase;
 import xf.xfvrp.opt.improve.routebased.move.XFPDPMoveUtil;
 
-import java.util.Arrays;
 import java.util.NoSuchElementException;
 
 /**
@@ -54,17 +53,11 @@ public class XFPDPRandomChangeService extends XFVRPOptBase implements XFRandomCh
                 // Restriction:
                 //   Source is not destination
                 //   Solution is not invalid
-                int cnt = 0;
-                while (cnt < NBR_ACCEPTED_INVALIDS) {
-                    // Choose
-                    chooseDstPickup(choice, solution);
-                    chooseDstDelivery(choice, solution);
-
-                    boolean isValid = checkMove(choice, solution);
-                    if (isValid)
+                for (int attempt = 0; attempt < NBR_ACCEPTED_INVALIDS; attempt++) {
+                    if (!chooseDstPickup(choice, solution))
                         break;
-
-                    cnt++;
+                    if (chooseDstDelivery(choice, solution) && checkMove(choice, solution))
+                        break;
                 }
             } catch (NoSuchElementException | XFVRPException e) {
                 e.printStackTrace();
@@ -131,46 +124,46 @@ public class XFPDPRandomChangeService extends XFVRPOptBase implements XFRandomCh
         throw new NoSuchElementException("Structural exception of solution, where a pickup node of a shipment has no delivery node.");
     }
 
-    private void chooseDstPickup(Choice choice, Solution solution) {
+    private boolean chooseDstPickup(Choice choice, Solution solution) {
         var routes = solution.getRoutes();
 
         int dstRouteIdx;
+        Node[] dstRoute;
+        int attempts = 0;
         do {
+            if (attempts++ >= MAX_TRIES_CHOOSING)
+                return false;
             dstRouteIdx = rand.nextInt(routes.length);
-        } while (routes[dstRouteIdx] == null);
+            dstRoute = routes[dstRouteIdx];
+        } while (dstRoute == null || dstRoute.length < 2 ||
+                // A route with just this shipment has no other stop to move it to.
+                (choice.srcRouteIdx == dstRouteIdx && dstRoute.length <= 4));
 
-        int dstPickPos;
-        if (routes[dstRouteIdx].length == 2) {
-            dstPickPos = 1;
-        } else {
-            do {
-                // Max value (DEP, ..., X, Y, >Z<, DEP)
-                dstPickPos = rand.nextInt(routes[dstRouteIdx].length - 2) + 1;
-            } while (
-                // Destination must not be on source node
-                    choice.srcRouteIdx == dstRouteIdx &&
-                            (choice.srcPickPos == dstPickPos || choice.srcDeliPos == dstPickPos)
-            );
+        for (int attempt = 0; attempt < MAX_TRIES_CHOOSING; attempt++) {
+            int dstPickPos = dstRoute.length == 2 ? 1 : rand.nextInt(dstRoute.length - 2) + 1;
+            if (choice.srcRouteIdx == dstRouteIdx &&
+                    (choice.srcPickPos == dstPickPos || choice.srcDeliPos == dstPickPos)) {
+                continue;
+            }
+            choice.dstRouteIdx = dstRouteIdx;
+            choice.dstPickPos = dstPickPos;
+            return true;
         }
-
-        choice.dstRouteIdx = dstRouteIdx;
-        choice.dstPickPos = dstPickPos;
+        return false;
     }
 
-    private void chooseDstDelivery(Choice choice, Solution solution) throws NoSuchElementException {
+    private boolean chooseDstDelivery(Choice choice, Solution solution) {
         Node[] dstRoute = solution.getRoutes()[choice.dstRouteIdx];
 
-        int dstDeliPos;
-        int counter = 0;
-        do {
-            // Max value (DEP, ..., X, Y, Z, >DEP<)
-            dstDeliPos = rand.nextInt(dstRoute.length - 1) + 1;
-        } while (isInvalidDstDeliveryPos(choice, dstDeliPos) && counter++ < MAX_TRIES_CHOOSING);
-
-        if (counter == MAX_TRIES_CHOOSING)
-            throw new NoSuchElementException("Could not find a possible choice for PDP random change: " + Arrays.toString(choice.toArray()));
-
-        choice.dstDeliPos = dstDeliPos;
+        for (int attempt = 0; attempt < MAX_TRIES_CHOOSING; attempt++) {
+            // Insertion before the final depot is also possible.
+            int dstDeliPos = rand.nextInt(dstRoute.length - 1) + 1;
+            if (!isInvalidDstDeliveryPos(choice, dstDeliPos)) {
+                choice.dstDeliPos = dstDeliPos;
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isInvalidDstDeliveryPos(Choice choice, int dstDeliveryIdx) {
@@ -180,7 +173,8 @@ public class XFPDPRandomChangeService extends XFVRPOptBase implements XFRandomCh
                         // Prevent no-op change
                         (choice.srcRouteIdx == choice.dstRouteIdx && choice.srcPickPos + 2 == choice.dstPickPos && choice.srcDeliPos + 1 == dstDeliveryIdx) ||
                         // Not on src nodes
-                        (choice.srcRouteIdx == choice.dstRouteIdx && dstDeliveryIdx == choice.srcPickPos || dstDeliveryIdx == choice.srcDeliPos)
+                        (choice.srcRouteIdx == choice.dstRouteIdx &&
+                                (dstDeliveryIdx == choice.srcPickPos || dstDeliveryIdx == choice.srcDeliPos))
         );
     }
 

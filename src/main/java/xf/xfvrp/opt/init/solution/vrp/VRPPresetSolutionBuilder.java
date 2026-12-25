@@ -1,4 +1,4 @@
-package xf.xfvrp.opt.init;
+package xf.xfvrp.opt.init.solution.vrp;
 
 import xf.xfvrp.base.Node;
 import xf.xfvrp.base.SiteType;
@@ -8,7 +8,7 @@ import xf.xfvrp.base.exception.XFVRPExceptionType;
 import xf.xfvrp.base.monitor.StatusCode;
 import xf.xfvrp.base.monitor.StatusManager;
 import xf.xfvrp.opt.Solution;
-import xf.xfvrp.opt.init.solution.vrp.VRPInitialSolutionBuilder;
+import xf.xfvrp.opt.init.PresetSolutionBuilderDataBag;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,7 +22,7 @@ import java.util.List;
  * This source code is licensed under the MIT License (MIT) found in the
  * LICENSE file in the root directory of this source tree.
  **/
-public class PresetSolutionBuilder {
+public class VRPPresetSolutionBuilder {
 
     private final VRPInitialSolutionBuilder initialSolutionBuilder = new VRPInitialSolutionBuilder();
 

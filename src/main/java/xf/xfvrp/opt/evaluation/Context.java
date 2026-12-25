@@ -111,16 +111,21 @@ public class Context {
         routeVar[DURATION] = loadingTimeAtDepot;
     }
 
+    /**
+     * Initializes the load at a depot or replenishes eligible compartments at a replenish hub.
+     * At a replenish hub, compartments that cannot be replenished keep their existing load.
+     */
     public void resetAmountsOfRoute() throws XFVRPException {
-        // Assumption: currentNode = DEPOT or REPLENISH
+        // Assumption: currentNode = DEPOT or a replenish hub.
+        var replenish = currentNode.isReplenishHub();
 
         for (int compartmentIdx = amountsOfRoute.length - 1; compartmentIdx >= 0; compartmentIdx--) {
-            // If replenishment is not allowed, ignore rest
-            if (currentNode.getSiteType() == SiteType.REPLENISH && !model.getCompartments()[compartmentIdx].isReplenished()) {
+            // If replenishment is not allowed, leave this compartment untouched.
+            if (replenish && !model.getCompartments()[compartmentIdx].isReplenished()) {
                 continue;
             }
 
-            if (currentNode.getSiteType() == SiteType.REPLENISH) {
+            if (replenish) {
                 amountsOfRoute[compartmentIdx].replenish();
             } else {
                 amountsOfRoute[compartmentIdx].clear();
@@ -253,15 +258,25 @@ public class Context {
         return (routeVar[TIME] < timeWindow[0]) ? timeWindow[0] - routeVar[TIME] : 0;
     }
 
-    public int checkCapacities() {
+    /** Returns the total overload across compartments, including fractional amounts. */
+    public float checkCapacities() {
         Vehicle vehicle = model.getVehicle();
 
-        int sum = 0;
-        for (int compartment = 0; compartment < model.getCompartments().length; compartment++) {
-            sum += (int) amountsOfRoute[compartment].checkCapacity(vehicle.getCapacity());
+        var sum = 0f;
+        for (var load : amountsOfRoute) {
+            sum += load.checkCapacity(vehicle.getCapacity());
         }
 
         return sum;
+    }
+
+    /** Returns the operation's service time plus site service when a new location is reached. */
+    public float getServiceTime() {
+        var service = currentNode.getServiceTime();
+        if (lastDrivenDistance[0] != 0) {
+            service += currentNode.getServiceTimeForSite();
+        }
+        return service;
     }
 
     public int setAndCheckPresetSequence(int blockIndex) {

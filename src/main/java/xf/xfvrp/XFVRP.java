@@ -9,6 +9,7 @@ import xf.xfvrp.opt.Solution;
 import xf.xfvrp.opt.XFVRPOptBase;
 import xf.xfvrp.opt.XFVRPOptSplitter;
 import xf.xfvrp.opt.XFVRPOptType;
+import xf.xfvrp.opt.improve.XFVRPNoOpt;
 import xf.xfvrp.opt.init.ModelBuilder;
 import xf.xfvrp.opt.init.precheck.PreCheckService;
 import xf.xfvrp.opt.init.solution.InitialSolutionBuilder;
@@ -87,7 +88,7 @@ public class XFVRP extends XFVRPData {
 						this::executeRoutePlanning,
 						metric,
 						parameters,
-						statusManager
+					statusManager
 				);
 
 		vehicleSolutionList.addAll(solutions);
@@ -103,6 +104,10 @@ public class XFVRP extends XFVRPData {
 		Node[] nodes = new PreCheckService().precheck(dataBag.nodes, dataBag.vehicle, parameters);
 		XFVRPModel model = new ModelBuilder().build(nodes, dataBag.compartmentTypes, dataBag.vehicle, metric, parameters, statusManager);
 		Solution solution = new InitialSolutionBuilder().build(model, parameters, statusManager);
+		if (solution.hasTransfers() && optList.stream().anyMatch(opt -> !(opt instanceof XFVRPNoOpt))) {
+			throw new XFVRPException(XFVRPExceptionType.ILLEGAL_INPUT,
+					"A transfer preset requires no optimizer or XFVRPOptTypes.NONE.");
+		}
 
 		// VRP optimizations, if initiated solution has appropriate length
 		if (solution.isValid()) {

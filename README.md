@@ -200,7 +200,7 @@ xfvrp.addOptType(XFVRPOptTypes.ILS);           // Final meta-heuristic
 |--------|-------------|
 | `addDepot()` | Add a depot and return a `DepotData` object for configuration |
 | `addCustomer()` | Add a customer and return a `CustomerData` object for configuration |
-| `addReplenishment()` | Add a replenishment site |
+| `addHub()` | Add a hub and return a `HubData` object; set its role with `setHubType(...)` |
 | `addVehicle()` | Add a vehicle type and return a `VehicleData` object for configuration |
 | `addCompartment(CompartmentType)` | Add a compartment type (`DELIVERY`, `PICKUP`, `MIXED`, ...) |
 | `setMetric(Metric)` | Set distance/time metric (e.g. `EucledianMetric`) |
@@ -209,6 +209,60 @@ xfvrp.addOptType(XFVRPOptTypes.ILS);           // Final meta-heuristic
 | `executeRoutePlanning()` | Execute the route planning |
 | `getReport()` | Get the planning result as `Report` |
 | `getParameters()` | Access `XFVRPParameter` for advanced settings |
+
+### Hubs
+
+```java
+xfvrp.addHub().setHubType(HubType.REPLENISH).setExternID("R1")
+     .setXlong(5.0).setYlat(50.0).setTimeWindow(60, 360);
+```
+
+`HubType.REPLENISH` allows the vehicle to unload and replenish eligible compartments.
+For a transshipment hub in a model with two compartments:
+
+```java
+xfvrp.addHub().setHubType(HubType.TRANSSHIPMENT).setExternID("T1")
+     .setXlong(5.0).setYlat(50.0).setTimeWindow(60, 360)
+     .setStorageCapacity(new float[]{12, 0}).setTransferDelay(3);
+```
+
+Transshipment hubs require one finite, nonnegative storage limit per compartment. A zero limit
+disallows storage in that compartment. The transfer delay is the minimum time from the end of
+unloading to the start of loading; it defaults to zero and excludes service time. PDP presets can
+force a one-hub transfer by putting the pickup and delivery of a shipment on separate routes.
+Hub events report their role through `getHubType()`. See the [transshipment plan](TRANSSHIPMENTS.md).
+
+### PDP route presets
+
+With the pickup `+1`, the delivery `-1`, and the transshipment hub `HA` already configured:
+
+```java
+xfvrp.getParameters().setWithPDP(true);
+xfvrp.getParameters().setPredefinedSolutionString("{(+1,HA),(HA,-1)}");
+xfvrp.addOptType(XFVRPOptTypes.NONE);
+```
+
+The preset uses external node IDs. Missing shipment endpoints are added to the same route as
+their specified counterparts; only explicitly split endpoints require a transfer. A bare hub ID
+marks a possible position for an inferred transfer, not a visit on its own.
+
+To fix a mainline from `HA` to `HB` for shipment `1`, specify the individual operations:
+
+```java
+xfvrp.getParameters().setPredefinedSolutionString(
+    "{(+1,HA:UNLOAD:1),(HA:LOAD:1,HB:UNLOAD:1),(HB:LOAD:1,-1)}");
+```
+
+`hub:LOAD:shipment` and `hub:UNLOAD:shipment` use the hub's external ID and the shipment ID
+set with `setShipID(...)`. The hub ID in these markers cannot contain `:`. Operations keep their
+preset order, including on mainline routes without customer stops. For a shipment with explicit
+operations, both customer endpoints must be on different preset routes and every handoff must
+have one unload and one load at the same hub on different routes. The planner does not infer
+missing operations for that shipment.
+
+A transfer preset currently requires one depot, one vehicle type, and no optimizer other than
+`NONE`. An infeasible preset raises an input error instead of returning a partial report.
+Classical VRP presets are unchanged.
 
 ### Compartment Types
 

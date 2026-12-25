@@ -6,6 +6,7 @@ import xf.xfvrp.opt.Solution;
 import xf.xfvrp.opt.XFVRPOptBase;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -32,13 +33,15 @@ import java.util.List;
  */
 public class XFVRPFirstBestInsert extends XFVRPOptBase {
 
-    /*
-     * (non-Javadoc)
-     * @see de.fhg.iml.vlog.xftour.model.XFBase#execute(de.fhg.iml.vlog.xftour.model.XFNode[])
+    /**
+     * Builds routes by inserting customers, leaving hubs outside the customer set.
+     * Replenish sites are available through the route templates.
+     * @see XFVRPOptBase#execute(Solution)
      */
     @Override
     public Solution execute(Solution input) throws XFVRPException {
-        List<Node> customers = getCustomers(input.getModel());
+        // Retrieve the customer nodes from the model's node array.
+        var customers = Arrays.asList(input.getModel().getCustomerNodes());
 
         // Init with empty route (attention for multiple depots)
         Solution solution = initNewSolution(input.getModel());
@@ -53,9 +56,7 @@ public class XFVRPFirstBestInsert extends XFVRPOptBase {
         for (int i = 0; i < model.getParameter().getILSLoops(); i++)
             reinsertNodes(solution, customers);
 
-        NormalizeSolutionService.normalizeRouteWithCleanup(solution);
-
-        return solution;
+        return NormalizeSolutionService.finishOptimization(solution);
     }
 
     /**
@@ -212,13 +213,4 @@ public class XFVRPFirstBestInsert extends XFVRPOptBase {
         return NormalizeSolutionService.normalizeRoute(solution);
     }
 
-    /**
-     * Retries all customers nodes from node array in model.
-     */
-    private List<Node> getCustomers(XFVRPModel model) {
-        List<Node> customers = new ArrayList<>();
-        for (int i = model.getNbrOfDepots() + model.getNbrOfReplenish(); i < model.getNbrOfNodes(); i++)
-            customers.add(model.getNodes()[i]);
-        return customers;
-    }
 }

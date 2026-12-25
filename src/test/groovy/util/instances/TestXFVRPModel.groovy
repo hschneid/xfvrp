@@ -41,7 +41,7 @@ class TestXFVRPModel {
                 .sorted(Comparator.comparing({Node f -> f.externID}))
                 .collect(Collectors.toList())
         nodes.addAll(nodeArr.toList().stream()
-                .filter(f -> f.getSiteType() == SiteType.REPLENISH)
+                .filter(f -> f.getSiteType() == SiteType.HUB)
                 .sorted(Comparator.comparing({Node f -> f.externID}))
                 .collect(Collectors.toList()))
         nodes.addAll(nodeArr.toList().stream()

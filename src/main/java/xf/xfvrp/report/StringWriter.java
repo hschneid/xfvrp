@@ -23,8 +23,8 @@ import java.util.Map;
 public class StringWriter {
 
 	/**
-	 * Converts a report object into a string by listing
-	 * the values in the events.
+	 * Converts a report object into a string by listing the values in the events.
+	 * The hub type column is blank for non-hub events.
 	 * 
 	 * @param report Current report
 	 * @return String representation
@@ -48,13 +48,17 @@ public class StringWriter {
 			RouteReportSummary tSum = tRep.getSummary();
 			sb.append("#; TOUR_ID; VEHICLE; CUSTOMER_COUNT; DISTANCE; DELAY; PICKUP; DELIVERY\n");
 			sb.append("=; "+(i+1)+"; "+ tRep.getVehicle().getName() +"; "+tSum.getNbrOfEvents()+"; "+tSum.getDistance()+"; "+tSum.getDelay()+"; "+Arrays.toString(tSum.getPickups())+"; "+Arrays.toString(tSum.getDeliveries())+"\n");
-			sb.append("# STOP_ID; ID; DISTANCE; AMOUNT; ARRIVAL; DEPARTURE; SERVICE; WAITING; TYPE\n");
+			sb.append("# STOP_ID; ID; DISTANCE; AMOUNT; ARRIVAL; DEPARTURE; SERVICE; WAITING; TYPE; BLOCK; POSITION; HUB_TYPE\n");
 
 			for (int j = 0; j < tRep.getEvents().size(); j++) {
-				Event e = tRep.getEvents().get(j);
+				var e = tRep.getEvents().get(j);
+				var hub = "";
+				if (e.getHubType() != null) {
+					hub = e.getHubType().name();
+				}
 				sb.append(
 						"+; "+(j+1)+"; "+e.getID()+"; "+e.getDistance()+"; "+ Arrays.toString(e.getAmounts())+"; "+
-								e.getArrival()+"; "+e.getDeparture()+"; "+e.getService()+"; "+e.getWaiting()+"; "+e.getLoadType()+"; "+blockMap.get(e.getID())+"; "+posMap.get(e.getID())+"\n"
+								e.getArrival()+"; "+e.getDeparture()+"; "+e.getService()+"; "+e.getWaiting()+"; "+e.getLoadType()+"; "+blockMap.get(e.getID())+"; "+posMap.get(e.getID())+"; "+hub+"\n"
 				);
 			}
 		}

@@ -23,7 +23,7 @@ public class ContextBuilder {
         context.setMaxGlobalNodeIdx(model.getMaxGlobalNodeIdx() + 1);
 
         // Amounts - Which amounts must be stored during checking - Each compartment and each load type - So same like vehicle capacities
-        context.setAmountArr(compartmentLoadBuilder.createCompartmentLoads(model.getCompartments()));
+        context.setAmountArr(compartmentLoadBuilder.createCompartmentLoads(model.getCompartments(), model.getParameter().isWithPDP()));
 
         context.setBlockPresetArr(new int[model.getNbrOfBlocks()]);
         Arrays.fill(context.getBlockPresetArr(), -1);

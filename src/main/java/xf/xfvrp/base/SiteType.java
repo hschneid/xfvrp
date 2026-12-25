@@ -13,6 +13,7 @@ package xf.xfvrp.base;
  * DEPOTs are nodes where routes can start or end.
  * CUSTOMERs are visited and has demands, which have
  * to be satisfied.
+ * HUBs are intermediate sites whose role is defined by {@link HubType}.
  *
  * @author hschneid
  *
@@ -21,6 +22,6 @@ public enum SiteType {
 
 	DEPOT,
 	CUSTOMER,
-	REPLENISH,
+	HUB,
 	PAUSE
 }

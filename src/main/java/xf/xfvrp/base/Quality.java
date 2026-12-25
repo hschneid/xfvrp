@@ -32,6 +32,7 @@ public class Quality {
 	public static final int PENALTY_REASON_BLACKLIST = 3;
 	public static final int PENALTY_REASON_DELAY = 5;
 	public static final int PENALTY_REASON_STOPCOUNT = 6;
+	public static final int PENALTY_REASON_TRANSFER = 7;
 
 	public Quality() {
 	}
@@ -75,7 +76,12 @@ public class Quality {
 	 * quality instance.
 	 */
 	public void addPenalty(float penalty, int reason) {
-		this.penalty += (int)(penalty * DECIMAL_CORRECTOR);
+		var units = (int) (penalty * DECIMAL_CORRECTOR);
+		// Positive violations must not disappear at the resolution of the score.
+		if (penalty > 0 && units == 0) {
+			units = 1;
+		}
+		this.penalty += units;
 		if(penalty != 0)
 			reasons[reason]++;
 	}

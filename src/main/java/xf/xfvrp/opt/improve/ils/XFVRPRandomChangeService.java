@@ -130,10 +130,13 @@ public class XFVRPRandomChangeService extends XFVRPOptBase implements XFRandomCh
         }
     }
 
+    /** Selects an insertion position in a route with depots, skipping unused array slots. */
     private void chooseDst(Choice choice, Solution solution) {
-        Node[][] routes = solution.getRoutes();
-
-        int dstRouteIdx = rand.nextInt(routes.length);
+        var routes = solution.getRoutes();
+        int dstRouteIdx;
+        do {
+            dstRouteIdx = rand.nextInt(routes.length);
+        } while (routes[dstRouteIdx].length < 2);
 
         int dstPos;
         do {

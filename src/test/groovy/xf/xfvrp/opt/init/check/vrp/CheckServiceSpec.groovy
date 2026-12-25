@@ -46,29 +46,6 @@ class CheckServiceSpec extends Specification {
 		dataBag.knownSequencePositions.size() == 0
 	}
 	
-	def "Check nodes of block - Okay for replenishs"() {
-		def nodes = getNodes()
-		nodes[0].siteType = SiteType.REPLENISH
-		nodes[1].siteType = SiteType.REPLENISH
-		def model = build(nodes)
-
-		def nodesOfBlock = [nodes[0], nodes[1]]
-
-		def dataBag = new SolutionBuilderDataBag()
-
-		checkCustomerService.checkCustomer(_, model, dataBag) >> true
-
-		when:
-		def result = service.checkNodesOfBlock(1, nodesOfBlock, dataBag, model)
-		
-		then:
-		result
-		dataBag.getValidReplenish().size() == 2
-		dataBag.getValidReplenish().contains(nodes[0])
-		dataBag.getValidReplenish().contains(nodes[1])
-		dataBag.knownSequencePositions.size() == 0
-	}
-	
 	def "Check blocks - Okay"() {
 		def nodes = getNodes()
 		def model = build(nodes)
