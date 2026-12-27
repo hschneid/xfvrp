@@ -232,7 +232,38 @@ unloading to the start of loading; it defaults to zero and excludes service time
 force a one-hub transfer by putting the pickup and delivery of a shipment on separate routes.
 Hub events report their role through `getHubType()`. See the [transshipment plan](TRANSSHIPMENTS.md).
 
-### PDP route presets
+### Route presets
+
+`setPredefinedSolutionString(...)` accepts comma-separated tour blocks inside `{...}`. Each
+block lists stops by external ID. VRP and PDP use the same optional `[depot|vehicle]` head:
+
+| Block | Assignment |
+|---|---|
+| `(A,B)` or `[\|](A,B)` | No assignments; use the existing preset rules. |
+| `[D1\|VAN](A,B)` | Start and end at depot `D1` with vehicle type `VAN`. |
+| `[D1\|](A,B)` | Fix the depot, let the planner select the vehicle type. |
+| `[\|VAN](A,B,D1)` | Fix the vehicle type; the depot stop at either edge specifies both ends. |
+| `['WEST\|RAMP'\|'O''Brien'](A,B)` | Single-quoted IDs can contain delimiters. Double an apostrophe inside a quoted ID. |
+
+The `|` is required if brackets are present. `depot` refers to the ID set with `addDepot().setExternID(...)`;
+`vehicle` refers to the unique name set with `addVehicle().setName(...)`. Duplicate vehicle IDs
+are input errors, even without a preset. Whitespace around unquoted head values is ignored;
+quoted values are matched exactly.
+
+A nonempty head describes one tour returning to its start depot. A depot stop may appear only
+at either edge of its stop list and must agree with the head and any other depot stop. For example,
+`[D1|VAN](A,D2)` and `[D1|VAN](A,D1,B)` are invalid. Different tours can start at different depots.
+If the head leaves the depot open, the planner uses an edge depot or the mode's default depot choice.
+
+For a preset with assignments, XFVRP plans the full fleet together instead of applying a mixed-fleet
+route selector. The planner reserves all explicitly named vehicles first. It then
+assigns the remaining preset tours, followed by tours for stops not covered by the preset, to the
+first suitable type with availability. It does not search for alternative fleet combinations.
+The plan is checked as a whole; an infeasible preset raises an input error, not a partial report.
+For now, presets with assignments require no optimizer or `XFVRPOptTypes.NONE`. Presets without
+assignments use the existing planning and optimization behavior.
+
+#### PDP transfers
 
 With the pickup `+1`, the delivery `-1`, and the transshipment hub `HA` already configured:
 
@@ -260,9 +291,20 @@ operations, both customer endpoints must be on different preset routes and every
 have one unload and one load at the same hub on different routes. The planner does not infer
 missing operations for that shipment.
 
-A transfer preset currently requires one depot, one vehicle type, and no optimizer other than
-`NONE`. An infeasible preset raises an input error instead of returning a partial report.
-Classical VRP presets are unchanged.
+Use route heads to specify different depots and vehicle types for those same legs:
+
+```java
+xfvrp.getParameters().setPredefinedSolutionString("""
+    {[WEST|VAN](+1,HA:UNLOAD:1),
+     [CENTRAL|TRUCK](HA:LOAD:1,HB:UNLOAD:1),
+     [EAST|SPRINTER](HB:LOAD:1,-1)}
+    """);
+```
+
+For a fully specified transfer chain in a preset with assignments, XFVRP checks the actual legs;
+the same vehicle type does not also need to be able to deliver the shipment directly. Transfer
+presets without assignments still require one depot and one vehicle type. All transfer presets
+require no optimizer or `NONE` for now.
 
 ### Compartment Types
 
@@ -287,8 +329,10 @@ Classical VRP presets are unchanged.
 | `setNbrOfILSLoops(int)` | `50` | Number of ILS iterations |
 | `setMaxRunningTimeInSec(long)` | unlimited | Maximum running time for optimization |
 | `setWithPDP(boolean)` | `false` | Enable Pickup-and-Delivery mode |
-| `setPredefinedSolutionString(String)` | `null` | Predefined initial solution `{(id,id,...),(id,...)}` |
-| `setMixedFleetHeuristic(IMixedFleetHeuristic)` | default | Custom mixed fleet heuristic |
+| `setPredefinedSolutionString(String)` | `null` | Route preset; optional assignments `{[depot\|vehicle](id,id,...),(id,...)}` |
+
+Set a custom mixed fleet heuristic directly on `XFVRP` with `xfvrp.setMixedFleetHeuristic(...)`.
+By default, XFVRP uses `DefaultMixedFleetHeuristic`.
 
 ### Report
 

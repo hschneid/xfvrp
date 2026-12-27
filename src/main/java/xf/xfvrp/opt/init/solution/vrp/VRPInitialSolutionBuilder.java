@@ -5,10 +5,15 @@ import xf.xfvrp.base.NormalizeSolutionService;
 import xf.xfvrp.base.Util;
 import xf.xfvrp.base.XFVRPModel;
 import xf.xfvrp.base.exception.XFVRPException;
+import xf.xfvrp.base.exception.XFVRPExceptionType;
 import xf.xfvrp.base.monitor.StatusManager;
 import xf.xfvrp.base.preset.BlockNameConverter;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.evaluation.EvaluationService;
 import xf.xfvrp.opt.init.check.vrp.CheckService;
+import xf.xfvrp.opt.init.precheck.CheckedPreset.Route;
+import xf.xfvrp.opt.init.precheck.PresetPreCheck;
+import xf.xfvrp.opt.init.solution.FleetPresetBuilder;
 
 import java.util.*;
 import java.util.function.Function;
@@ -34,25 +39,67 @@ public class VRPInitialSolutionBuilder {
      * Builds the first solution.
      */
     public Solution build(Node[] customerNodes, XFVRPModel model, StatusManager statusManager) throws XFVRPException {
-        List<Node> validNodes = getValidCustomers(customerNodes, model);
+        var text = model.getParameter().getPredefinedSolutionString();
+        if (text == null) {
+            return build(customerNodes, model, statusManager, null);
+        }
+        var blocks = new PresetPreCheck().readRoutes(text, false, model.getNodes(), model.getVehicles());
+        return build(customerNodes, model, statusManager, blocks);
+    }
 
-        Solution solution = buildSolution(validNodes, model, statusManager);
+    /** Creates initial routes without reparsing a preset checked during input preparation. */
+    public Solution build(Node[] customerNodes, XFVRPModel model, StatusManager statusManager, List<Route> blocks) {
+        if (blocks != null) {
+            var nodes = Arrays.asList(model.getNodes());
+            if (!model.hasFleet()) {
+                nodes = getValidNodes(customerNodes, model);
+            }
+            var plan = new VRPPresetSolutionBuilder().apply(nodes, model, statusManager, blocks);
+            return complete(model, plan);
+        }
+        var nodes = getValidNodes(customerNodes, model);
+        var solution = new Solution(model);
+        if (nodes != null) {
+            solution = generateSolution(nodes, model);
+        }
+        return NormalizeSolutionService.normalizeRoute(solution);
+    }
 
-        NormalizeSolutionService.normalizeRoute(solution);
-
+    /** Adds default routes for the customers left unplanned by the preset. */
+    public Solution complete(XFVRPModel model, VRPPresetSolutionBuilder.Plan plan) {
+        var solution = fillRemainder(model, plan);
+        if (!model.hasFleet()) {
+            NormalizeSolutionService.normalizeRoute(solution);
+        }
         return solution;
     }
 
-    private Solution buildSolution(List<Node> customers, XFVRPModel model, StatusManager statusManager) throws XFVRPException {
-        if (customers == null) {
-            return new Solution(model);
+    Solution fillRemainder(XFVRPModel model, VRPPresetSolutionBuilder.Plan plan) {
+        if (model.hasFleet()) {
+            return completeFleet(model, plan);
         }
+        var solution = plan.solution();
+        // Put the unassigned customers with single routes into the solution.
+        if (!plan.remaining().isEmpty()) {
+            solution.addRoutes(generateSolution(plan.remaining(), model).getRoutes());
+        }
+        return solution;
+    }
 
-        // If user has given a predefined solution
-        if (model.getParameter().getPredefinedSolutionString() != null)
-            return new VRPPresetSolutionBuilder().build(customers, model, statusManager);
-
-        return generateSolution(customers, model);
+    private Solution completeFleet(XFVRPModel model, VRPPresetSolutionBuilder.Plan plan) {
+        var drafts = new ArrayList<>(plan.drafts());
+        if (!plan.remaining().isEmpty()) {
+            var remaining = plan.remaining().stream().sorted(Comparator.comparingInt(Node::getPresetBlockIdx)
+                    .thenComparingInt(Node::getPresetBlockPos).thenComparingInt(Node::getPresetBlockRank)
+                    .thenComparingInt(Node::getIdx)).toList();
+            VRPPresetSolutionBuilder.addOccupiedDrafts(generateSolution(remaining, model), drafts, true);
+        }
+        var evaluator = new EvaluationService();
+        var solution = FleetPresetBuilder.assign(model, drafts, evaluator);
+        if (evaluator.check(solution).getPenalty() != 0) {
+            throw new XFVRPException(XFVRPExceptionType.ILLEGAL_INPUT, "The completed VRP fleet routes violate their route constraints.");
+        }
+        return solution;
     }
 
     public Solution generateSolution(List<Node> customers, XFVRPModel model) {
@@ -171,7 +218,7 @@ public class VRPInitialSolutionBuilder {
         return new ArrayList<>(depots);
     }
 
-    private List<Node> getValidCustomers(Node[] customers, XFVRPModel model) throws XFVRPException {
+    static List<Node> getValidNodes(Node[] customers, XFVRPModel model) throws XFVRPException {
         SolutionBuilderDataBag solutionBuilderDataBag = new CheckService().check(customers, model);
 
         // If all customers are invalid for this vehicle and parameters optimization has to be skipped.

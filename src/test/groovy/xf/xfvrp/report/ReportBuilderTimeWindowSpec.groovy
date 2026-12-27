@@ -5,7 +5,12 @@ import util.instances.Helper
 import util.instances.TestNode
 import util.instances.TestVehicle
 import util.instances.TestXFVRPModel
-import xf.xfvrp.base.*
+import xf.xfvrp.XFVRP
+import xf.xfvrp.base.LoadType
+import xf.xfvrp.base.Node
+import xf.xfvrp.base.SiteType
+import xf.xfvrp.base.XFVRPModel
+import xf.xfvrp.base.metric.EucledianMetric
 import xf.xfvrp.report.build.ReportBuilder
 
 class ReportBuilderTimeWindowSpec extends Specification {
@@ -49,24 +54,19 @@ class ReportBuilderTimeWindowSpec extends Specification {
 	timeWindow: [[2,8.5]]
 	).getNode()
 
-	def parameter = new XFVRPParameter()
-
 	def "Basic Time Windows - Okay"() {
 		depot = nd
-		def model = initScenBasic([[[3,4]],[[4,5]],[[5,6]]] as float[][][], 0f, null)
-		def n = model.getNodes()
-
-		
-		def sol = Helper.set(model, [depot, n[1], n[2], n[3], depot] as Node[])
+		def vrp = presetVrp([[[3,4]],[[4,5]],[[5,6]]], 0f)
 
 		when:
-		def result = service.getReport(sol)
+		vrp.executeRoutePlanning()
+		def result = vrp.report
 
 		then:
 		result != null
 		result.getRoutes().size() == 1
 		result.getSummary().getDelay() == 0
-		result.getSummary().getDelay(model.getVehicle()) == 0
+		result.summary.getDelay(result.routes[0].vehicle) == 0
 		result.getRoutes().get(0).getSummary().getDelay() == 0
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getArrival() - 2) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getDeparture() - 2) < 0.001
@@ -100,20 +100,17 @@ class ReportBuilderTimeWindowSpec extends Specification {
 
 	def "Basic Time Windows - Not Okay"() {
 		depot = nd
-		def model = initScenBasic([[[3,4]],[[3,3.9f]],[[5,6]]] as float[][][], 0f, null)
-		def n = model.getNodes()
-
-		
-		def sol = Helper.set(model, [depot, n[1], n[2], n[3], depot] as Node[])
+		def vrp = presetVrp([[[3,4]],[[3,3.9f]],[[5,6]]], 0f)
 
 		when:
-		def result = service.getReport(sol)
+		vrp.executeRoutePlanning()
+		def result = vrp.report
 
 		then:
 		result != null
 		result.getRoutes().size() == 1
 		Math.abs(result.getSummary().getDelay() - 0.1) < 0.001
-		Math.abs(result.getSummary().getDelay(model.getVehicle()) - 0.1) < 0.001
+		Math.abs(result.summary.getDelay(result.routes[0].vehicle) - 0.1) < 0.001
 		Math.abs(result.getRoutes().get(0).getSummary().getDelay() - 0.1) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getArrival() - 2) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getDeparture() - 2) < 0.001
@@ -130,20 +127,17 @@ class ReportBuilderTimeWindowSpec extends Specification {
 
 	def "With Service Time - Okay"() {
 		depot = nd2
-		def model = initScenBasic([[[3,4]],[[4,5.5]],[[6,7]]] as float[][][], 0.5f, null)
-		def n = model.getNodes()
-
-		
-		def sol = Helper.set(model, [depot, n[1], n[2], n[3], depot] as Node[])
+		def vrp = presetVrp([[[3,4]],[[4,5.5]],[[6,7]]], 0.5f)
 
 		when:
-		def result = service.getReport(sol)
+		vrp.executeRoutePlanning()
+		def result = vrp.report
 
 		then:
 		result != null
 		result.getRoutes().size() == 1
 		Math.abs(result.getSummary().getDelay() - 0) < 0.001
-		Math.abs(result.getSummary().getDelay(model.getVehicle()) - 0) < 0.001
+		Math.abs(result.summary.getDelay(result.routes[0].vehicle) - 0) < 0.001
 		Math.abs(result.getRoutes().get(0).getSummary().getDelay() - 0) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getArrival() - 2) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getDeparture() - 2) < 0.001
@@ -170,8 +164,9 @@ class ReportBuilderTimeWindowSpec extends Specification {
 	}
 
 	def "With Service Time - Not Okay"() {
+		// The planner would filter out the last customer; here we verify the delay on that raw tour.
 		depot = nd
-		def model = initScenBasic([[[3,4]],[[4,5.5]],[[6,7]]] as float[][][], 0.5f, null)
+		def model = reportModel([[[3,4]],[[4,5.5]],[[6,7]]] as float[][][], 0.5f)
 		def n = model.getNodes()
 
 		
@@ -201,21 +196,18 @@ class ReportBuilderTimeWindowSpec extends Specification {
 
 	def "With Loading at depot - Okay"() {
 		depot = nd3
-		parameter.setLoadingTimeAtDepot(true)
-		def model = initScenBasic([[[3,4]],[[4,5.5]],[[6,7]]] as float[][][], 0.5f, null)
-		def n = model.getNodes()
-
-		
-		def sol = Helper.set(model, [cp(depot), n[1], n[2], n[3], cp(depot)] as Node[])
+		def vrp = presetVrp([[[3,4]],[[4,5.5]],[[6,7]]], 0.5f)
+		vrp.parameters.setLoadingTimeAtDepot(true)
 
 		when:
-		def result = service.getReport(sol)
+		vrp.executeRoutePlanning()
+		def result = vrp.report
 
 		then:
 		result != null
 		result.getRoutes().size() == 1
 		Math.abs(result.getSummary().getDelay() - 0) < 0.001
-		Math.abs(result.getSummary().getDelay(model.getVehicle()) - 0) < 0.001
+		Math.abs(result.summary.getDelay(result.routes[0].vehicle) - 0) < 0.001
 		Math.abs(result.getRoutes().get(0).getSummary().getDelay() - 0) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getArrival() - 0.5) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getDeparture() - 2) < 0.001
@@ -236,21 +228,18 @@ class ReportBuilderTimeWindowSpec extends Specification {
 
 	def "With Loading at depot - Not Okay"() {
 		depot = nd2
-		parameter.setLoadingTimeAtDepot(true)
-		def model = initScenBasic([[[4,5]],[[5,6]],[[6,7]]] as float[][][], 0.5f, null)
-		def n = model.getNodes()
-
-		
-		def sol = Helper.set(model, [cp(depot), n[1], n[2], n[3], cp(depot)] as Node[])
+		def vrp = presetVrp([[[4,5]],[[5,6]],[[6,7]]], 0.5f)
+		vrp.parameters.setLoadingTimeAtDepot(true)
 
 		when:
-		def result = service.getReport(sol)
+		vrp.executeRoutePlanning()
+		def result = vrp.report
 
 		then:
 		result != null
 		result.getRoutes().size() == 1
 		Math.abs(result.getSummary().getDelay() - 1.5) < 0.001
-		Math.abs(result.getSummary().getDelay(model.getVehicle()) - 1.5) < 0.001
+		Math.abs(result.summary.getDelay(result.routes[0].vehicle) - 1.5) < 0.001
 		Math.abs(result.getRoutes().get(0).getSummary().getDelay() - 1.5) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getArrival() - 2) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getDeparture() - 3.5) < 0.001
@@ -271,21 +260,18 @@ class ReportBuilderTimeWindowSpec extends Specification {
 
 	def "With UnLoading at depot - Okay"() {
 		depot = nd4
-		parameter.setUnloadingTimeAtDepot(true)
-		def model = initScenBasicPickup([[[3,4]],[[4,5.5]],[[6,7]]] as float[][][], 0.5f, null)
-		def n = model.getNodes()
-
-		
-		def sol = Helper.set(model, [cp(depot), n[1], n[2], n[3], cp(depot)] as Node[])
+		def vrp = presetVrp([[[3,4]],[[4,5.5]],[[6,7]]], 0.5f, LoadType.PICKUP)
+		vrp.parameters.setUnloadingTimeAtDepot(true)
 
 		when:
-		def result = service.getReport(sol)
+		vrp.executeRoutePlanning()
+		def result = vrp.report
 
 		then:
 		result != null
 		result.getRoutes().size() == 1
 		Math.abs(result.getSummary().getDelay() - 0) < 0.001
-		Math.abs(result.getSummary().getDelay(model.getVehicle()) - 0) < 0.001
+		Math.abs(result.summary.getDelay(result.routes[0].vehicle) - 0) < 0.001
 		Math.abs(result.getRoutes().get(0).getSummary().getDelay() - 0) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getArrival() - 2) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getDeparture() - 2) < 0.001
@@ -308,21 +294,18 @@ class ReportBuilderTimeWindowSpec extends Specification {
 
 	def "With UnLoading at depot - Not Okay"() {
 		depot = nd5
-		parameter.setUnloadingTimeAtDepot(true)
-		def model = initScenBasicPickup([[[3,4]],[[4,5.5]],[[6,7]]] as float[][][], 0.5f, null)
-		def n = model.getNodes()
-
-		
-		def sol = Helper.set(model, [cp(depot), n[1], n[2], n[3], cp(depot)] as Node[])
+		def vrp = presetVrp([[[3,4]],[[4,5.5]],[[6,7]]], 0.5f, LoadType.PICKUP)
+		vrp.parameters.setUnloadingTimeAtDepot(true)
 
 		when:
-		def result = service.getReport(sol)
+		vrp.executeRoutePlanning()
+		def result = vrp.report
 
 		then:
 		result != null
 		result.getRoutes().size() == 1
 		Math.abs(result.getSummary().getDelay() - 0.5) < 0.001
-		Math.abs(result.getSummary().getDelay(model.getVehicle()) - 0.5) < 0.001
+		Math.abs(result.summary.getDelay(result.routes[0].vehicle) - 0.5) < 0.001
 		Math.abs(result.getRoutes().get(0).getSummary().getDelay() - 0.5) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getArrival() - 2) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getDeparture() - 2) < 0.001
@@ -345,20 +328,17 @@ class ReportBuilderTimeWindowSpec extends Specification {
 
 	def "With Max Waiting Time - Okay"() {
 		depot = nd2
-		def model = initScenBasic([[[3,4]],[[5,6]],[[6,7]]] as float[][][], 0f, new TestVehicle(name: "V1", capacity: [3, 3], maxWaitingTime: 1))
-		def n = model.getNodes()
-
-		
-		def sol = Helper.set(model, [depot, n[1], n[2], n[3], depot] as Node[])
+		def vrp = presetVrp([[[3,4]],[[5,6]],[[6,7]]], 0f, LoadType.DELIVERY) { it.setMaxWaitingTime(1) }
 
 		when:
-		def result = service.getReport(sol)
+		vrp.executeRoutePlanning()
+		def result = vrp.report
 
 		then:
 		result != null
 		result.getRoutes().size() == 1
 		Math.abs(result.getSummary().getWaitingTime() - 1) < 0.001
-		Math.abs(result.getSummary().getWaitingTime(model.getVehicle()) - 1) < 0.001
+		Math.abs(result.summary.getWaitingTime(result.routes[0].vehicle) - 1) < 0.001
 		Math.abs(result.getRoutes().get(0).getSummary().getWaitingTime() - 1) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getArrival() - 2) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getDeparture() - 2) < 0.001
@@ -375,22 +355,19 @@ class ReportBuilderTimeWindowSpec extends Specification {
 
 	def "With Max Driving Time - Okay"() {
 		depot = nd2
-		def model = initScenBasic([[[3,4]],[[4,5]],[[5,6]]] as float[][][], 0f,
-				new TestVehicle(name: "V1", capacity: [3, 3], maxDrivingTimePerShift: 2f, waitingTimeBetweenShifts: 1f)
-		)
-		def n = model.getNodes()
-
-		
-		def sol = Helper.set(model, [depot, n[1], n[2], n[3], depot] as Node[])
+		def vrp = presetVrp([[[3,4]],[[4,5]],[[5,6]]], 0f, LoadType.DELIVERY) {
+			it.setMaxDrivingTimePerShift(2f).setWaitingTimeBetweenShifts(1f)
+		}
 
 		when:
-		def result = service.getReport(sol)
+		vrp.executeRoutePlanning()
+		def result = vrp.report
 
 		then:
 		result != null
 		result.getRoutes().size() == 1
 		Math.abs(result.getSummary().getDuration() - 6) < 0.001
-		Math.abs(result.getSummary().getDuration(model.getVehicle()) - 6) < 0.001
+		Math.abs(result.summary.getDuration(result.routes[0].vehicle) - 6) < 0.001
 		Math.abs(result.getRoutes().get(0).getSummary().getDuration() - 6) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getArrival() - 2) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getDeparture() - 2) < 0.001
@@ -399,7 +376,7 @@ class ReportBuilderTimeWindowSpec extends Specification {
 
 		// PAUSE
 		result.getRoutes().get(0).getEvents().get(2).getSiteType() == SiteType.PAUSE
-		result.getRoutes().get(0).getEvents().get(2).getID() == n[2].getExternID()
+		result.getRoutes().get(0).getEvents().get(2).getID() == '2'
 		Math.abs(result.getRoutes().get(0).getEvents().get(2).getArrival() - 0) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(2).getDeparture() - 0) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(2).getDuration() - 1) < 0.001
@@ -439,20 +416,17 @@ class ReportBuilderTimeWindowSpec extends Specification {
 
 	def "Multi Time Windows - Okay"() {
 		depot = nd
-		def model = initScenBasic([[[3,4]],[[2,3], [5,6]],[[5,6]]] as float[][][], 0f, null)
-		def n = model.getNodes()
-
-		
-		def sol = Helper.set(model, [depot, n[1], n[2], n[3], depot] as Node[])
+		def vrp = presetVrp([[[3,4]],[[2,3], [5,6]],[[5,6]]], 0f)
 
 		when:
-		def result = service.getReport(sol)
+		vrp.executeRoutePlanning()
+		def result = vrp.report
 
 		then:
 		result != null
 		result.getRoutes().size() == 1
 		result.getSummary().getDelay() == 0
-		result.getSummary().getDelay(model.getVehicle()) == 0
+		result.summary.getDelay(result.routes[0].vehicle) == 0
 		result.getRoutes().get(0).getSummary().getDelay() == 0
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getArrival() - 2) < 0.001
 		Math.abs(result.getRoutes().get(0).getEvents().get(0).getDeparture() - 2) < 0.001
@@ -467,8 +441,9 @@ class ReportBuilderTimeWindowSpec extends Specification {
 	}
 
 	def "Multi Time Windows - Not Okay"() {
+		// The second customer is individually unreachable, but the raw tour must still report its delay.
 		depot = nd
-		def model = initScenBasic([[[3,4]],[[1,2], [2,2.5]],[[5,6]]] as float[][][], 0f, null)
+		def model = reportModel([[[3,4]],[[1,2], [2,2.5]],[[5,6]]] as float[][][], 0f)
 		def n = model.getNodes()
 
 		
@@ -495,19 +470,23 @@ class ReportBuilderTimeWindowSpec extends Specification {
 		Math.abs(result.getRoutes().get(0).getEvents().get(4).getDeparture() - 6) < 0.001
 	}
 
-	XFVRPModel initScenBasic (float[][][] timeWindows, float serviceTime, TestVehicle paraV) {
-		return initScenBasicAbstract(timeWindows, serviceTime, LoadType.DELIVERY, paraV)
+	private XFVRP presetVrp(List windows, float service, LoadType type = LoadType.DELIVERY, Closure configureVehicle = {}) {
+		def vrp = new XFVRP()
+		vrp.setMetric(new EucledianMetric())
+		def depotWindow = depot.getTimeWindow(0)
+		vrp.addDepot().setExternID(depot.externID).setTimeWindow(depotWindow[0], depotWindow[1])
+		configureVehicle(vrp.addVehicle().setName('V1').setCapacity([3, 3] as float[]).setCount(1))
+		[[0, 1], [1, 1], [1, 0]].eachWithIndex { point, i ->
+			def customer = vrp.addCustomer().setExternID((i + 1).toString()).setXlong(point[0]).setYlat(point[1])
+					.setDemand([1, 1] as float[]).setServiceTime(service).setLoadType(type)
+			windows[i].each { customer.setTimeWindow(it as float[]) }
+		}
+		vrp.parameters.setPredefinedSolutionString('{(1,2,3)}')
+		return vrp
 	}
 
-	XFVRPModel initScenBasicPickup (float[][][] timeWindows, float serviceTime, TestVehicle paraV) {
-		return initScenBasicAbstract(timeWindows, serviceTime, LoadType.PICKUP, paraV)
-	}
-
-	XFVRPModel initScenBasicAbstract (float[][][] timeWindows, float serviceTime, LoadType loadType, TestVehicle paraV) {
-		if(paraV == null)
-			paraV = new TestVehicle(name: "V1", capacity: [3, 3])
-
-		def v = paraV.getVehicle()
+	private XFVRPModel reportModel(float[][][] timeWindows, float serviceTime) {
+		def v = new TestVehicle(name: 'V1', capacity: [3, 3]).getVehicle()
 
 		def n1 = new TestNode(
 				globalIdx: 1,
@@ -518,7 +497,7 @@ class ReportBuilderTimeWindowSpec extends Specification {
 				demand: [1, 1],
 				timeWindow: timeWindows[0],
 				serviceTime: serviceTime,
-				loadType: loadType)
+				loadType: LoadType.DELIVERY)
 				.getNode()
 		def n2 = new TestNode(
 				globalIdx: 2,
@@ -529,7 +508,7 @@ class ReportBuilderTimeWindowSpec extends Specification {
 				demand: [1, 1],
 				timeWindow: timeWindows[1],
 				serviceTime: serviceTime,
-				loadType: loadType)
+				loadType: LoadType.DELIVERY)
 				.getNode()
 		def n3 = new TestNode(
 				globalIdx: 3,
@@ -540,7 +519,7 @@ class ReportBuilderTimeWindowSpec extends Specification {
 				demand: [1, 1],
 				timeWindow: timeWindows[2],
 				serviceTime: serviceTime,
-				loadType: loadType)
+				loadType: LoadType.DELIVERY)
 				.getNode()
 
 		depot.setIdx(0)
@@ -550,11 +529,7 @@ class ReportBuilderTimeWindowSpec extends Specification {
 
 		def nodes = [depot, n1, n2, n3]
 
-		return TestXFVRPModel.get(nodes, v, parameter)
+		return TestXFVRPModel.get(nodes, v)
 	}
 
-	def depotId = 0
-	private Node cp(Node node) {
-		return Util.createIdNode(node, depotId++)
-	}
 }

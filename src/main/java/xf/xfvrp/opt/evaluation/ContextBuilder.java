@@ -1,5 +1,7 @@
 package xf.xfvrp.opt.evaluation;
 
+import xf.xfvrp.base.Node;
+import xf.xfvrp.base.Vehicle;
 import xf.xfvrp.base.XFVRPModel;
 import xf.xfvrp.base.compartment.CompartmentLoadBuilder;
 
@@ -17,7 +19,16 @@ public class ContextBuilder {
     private final CompartmentLoadBuilder compartmentLoadBuilder = new CompartmentLoadBuilder();
 
     public Context build(XFVRPModel model) {
-        Context context = new Context(model);
+        return build(model, model.getVehicle());
+    }
+
+    /** Creates an evaluation context with the vehicle of the route's start depot. */
+    public Context buildForRoute(XFVRPModel model, Node start) {
+        return build(model, model.getRouteVehicle(start));
+    }
+
+    Context build(XFVRPModel model, Vehicle vehicle) {
+        Context context = new Context(model, vehicle);
 
         // Variables
         context.setMaxGlobalNodeIdx(model.getMaxGlobalNodeIdx() + 1);

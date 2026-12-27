@@ -45,6 +45,7 @@ public class Node implements Cloneable {
 	private final HubType hubType;
 	private final TransshipmentProfile transshipmentProfile;
 	private final String transferId;
+	private final Vehicle vehicle;
 
 	private float[] demand;
 
@@ -86,6 +87,7 @@ public class Node implements Cloneable {
 		hubType = null;
 		transshipmentProfile = null;
 		transferId = null;
+		vehicle = null;
 		xlong = 0;
 		ylat = 0;
 		timeWindowArr = new float[0][0];
@@ -144,13 +146,13 @@ public class Node implements Cloneable {
 			int maxNbrOfRoutes
 	) {
 		this(globalIdx, externID, siteType, hubType, transshipmentProfile, xlong, ylat, geoId, demand,
-				timeWindow, serviceTime, serviceTimeForSite, loadType, presetBlockRank, shipID, maxNbrOfRoutes, null);
+				timeWindow, serviceTime, serviceTimeForSite, loadType, presetBlockRank, shipID, maxNbrOfRoutes, null, null);
 	}
 
 	private Node(int globalIdx, String externID, SiteType siteType, HubType hubType,
 				 TransshipmentProfile transshipmentProfile, float xlong, float ylat, int geoId, float[] demand,
 				 float[][] timeWindow, float serviceTime, float serviceTimeForSite, LoadType loadType,
-				 int presetBlockRank, String shipID, int maxNbrOfRoutes, String transferId) {
+				 int presetBlockRank, String shipID, int maxNbrOfRoutes, String transferId, Vehicle vehicle) {
 		if ((siteType == SiteType.HUB) != (hubType != null)) {
 			throw new IllegalArgumentException("A hub type must be provided for hub sites only.");
 		}
@@ -164,6 +166,7 @@ public class Node implements Cloneable {
 		this.hubType = hubType;
 		this.transshipmentProfile = transshipmentProfile;
 		this.transferId = transferId;
+		this.vehicle = vehicle;
 		this.demand = demand;
 		this.timeWindowArr = timeWindow;
 		this.serviceTime = serviceTime;
@@ -175,6 +178,24 @@ public class Node implements Cloneable {
 		this.presetBlockRank = presetBlockRank;
 		this.shipID = shipID;
 		this.maxNbrOfRoutes = maxNbrOfRoutes;
+	}
+
+	/** Copies a physical depot as the start of a new route with a fixed vehicle type. */
+	public Node createRouteStart(int routeDepotId, Vehicle vehicle) {
+		if (getSiteType() != SiteType.DEPOT || this.vehicle != null) {
+			throw new IllegalArgumentException("A new route start requires an unassigned depot node.");
+		}
+		var start = new Node(globalIdx, externID, siteType, null, null, xlong, ylat, geoId, demand.clone(),
+				timeWindowArr, serviceTime, serviceTimeForSite, loadType, presetBlockRank, shipID, maxNbrOfRoutes,
+				null, Objects.requireNonNull(vehicle));
+		start.setIdx(idx);
+		start.setDepotId(routeDepotId);
+		return start;
+	}
+
+	/** Returns the fixed vehicle type of this route start, or null for ordinary nodes. */
+	public Vehicle getVehicle() {
+		return vehicle;
 	}
 
 	/**
@@ -193,7 +214,7 @@ public class Node implements Cloneable {
 		}
 		var op = new Node(globalIdx, externID, siteType, hubType, transshipmentProfile, xlong, ylat, geoId,
 				endpoint.demand.clone(), timeWindowArr, endpoint.serviceTime, serviceTimeForSite,
-				endpoint.loadType, 0, endpoint.shipID, maxNbrOfRoutes, id);
+				endpoint.loadType, 0, endpoint.shipID, maxNbrOfRoutes, id, null);
 		op.setIdx(idx);
 		op.setShipmentIdx(endpoint.shipmentIdx);
 		return op;

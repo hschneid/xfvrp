@@ -66,7 +66,7 @@ class BigSpec extends Specification {
 		vrp.addOptType(XFVRPOptTypes.PATH_RELOCATE)
 		vrp.setStatusMonitor(new DefaultStatusMonitor())
 		vrp.getParameters().setRouteSplitting(true)
-		//vrp.getParameters().setMixedFleetHeuristic(new InTurnMixedFleetHeuristic())
+		//vrp.setMixedFleetHeuristic(new InTurnMixedFleetHeuristic())
 
 		return vrp
 	}

@@ -44,7 +44,7 @@ class FullRouteMixedFleetHeuristicSpec extends Specification {
 
 		def model = TestXFVRPModel.get(nodes, testVehicle.getVehicle())
 
-		def context = new Context()
+		def context = new Context(model)
 		context.amountsOfRoute = compartmentLoadBuilder.createCompartmentLoads(model.getCompartments());
 
 		def routeReport1 = new RouteReport(testVehicle.getVehicle())
@@ -115,7 +115,7 @@ class FullRouteMixedFleetHeuristicSpec extends Specification {
 		]
 		def model = TestXFVRPModel.get(nodes, testVehicle.getVehicle())
 
-		def context = new Context()
+		def context = new Context(model)
 		context.amountsOfRoute = compartmentLoadBuilder.createCompartmentLoads(model.getCompartments());
 
 		def routeReport1 = new RouteReport(testVehicle.getVehicle())
@@ -330,7 +330,7 @@ class FullRouteMixedFleetHeuristicSpec extends Specification {
 		when:
 		def result = service.execute(nodes, types.toArray(new CompartmentType[0]), vehicles,
 				{routingDataBag ->
-					new Solution(TestXFVRPModel.get(nodes, routingDataBag.vehicle))
+					new Solution(TestXFVRPModel.get(nodes, routingDataBag.vehicle()))
 				},
 				metric, parameter, statusManager
 		)

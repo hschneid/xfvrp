@@ -5,6 +5,7 @@ import xf.xfvrp.base.*
 import xf.xfvrp.base.exception.XFVRPException
 import xf.xfvrp.base.exception.XFVRPExceptionType
 import xf.xfvrp.base.metric.EucledianMetric
+import xf.xfvrp.base.metric.Metric
 import xf.xfvrp.opt.Solution
 import xf.xfvrp.opt.XFVRPOptTypes
 import xf.xfvrp.opt.fleetmix.InTurnMixedFleetHeuristic
@@ -250,7 +251,7 @@ class HubSpec extends Specification {
     def "Keeps both transfer routes with the in-turn fleet heuristic"() {
         given:
         def vrp = presetVrp('{(+1,HA),(HA,-1)}', ['1'], [vehicleCount: 2, optimizer: null])
-        vrp.parameters.setMixedFleetHeuristic(new InTurnMixedFleetHeuristic())
+        vrp.mixedFleetHeuristic = new InTurnMixedFleetHeuristic()
 
         when:
         vrp.executeRoutePlanning()
@@ -336,6 +337,92 @@ class HubSpec extends Specification {
         loadB.serviceStart == unloadB.departure + 2
     }
 
+    def "Evaluates a fixed mainline with three depots and three different vehicle types"() {
+        given:
+        def vrp = fleetMainline(2)
+
+        when:
+        vrp.executeRoutePlanning()
+        def routes = vrp.report.routes
+        def (unloadA, loadA, unloadB, loadB) = routes.collectMany { it.events }.findAll { it.transferId != null }
+
+        then:
+        routes*.vehicle*.name == ['VOR', 'LKW', 'NACH']
+        routes.collect { it.events.collect { event -> stopId(event) } } == [
+                ['D1', '+1', '-HA1', 'D1'], ['D2', '+HA1', '-HB1', 'D2'], ['D3', '+HB1', '-1', 'D3']
+        ]
+        routes*.summary*.cost == [16, 36, 48]
+        unloadA.transferId == loadA.transferId
+        unloadB.transferId == loadB.transferId
+        loadA.serviceStart == 12
+        unloadB.travelTime == 8
+        loadB.serviceStart == 30
+        routes[2].events[2].arrival == 41
+    }
+
+    def "Rejects the entire fleet preset when the assigned mainline truck is too small"() {
+        given:
+        def vrp = fleetMainline(1)
+
+        when:
+        vrp.executeRoutePlanning()
+
+        then:
+        def error = thrown(XFVRPException)
+        error.type == XFVRPExceptionType.ILLEGAL_INPUT
+        error.message.contains('Route 2 violates its route constraints')
+        vrp.report == null
+    }
+
+    def "Chooses a suitable unreserved vehicle for an unassigned mainline"() {
+        given:
+        def vrp = fleetMainline(1)
+        vrp.parameters.setPredefinedSolutionString(vrp.parameters.predefinedSolutionString.replace('[D2|LKW]', '[D2|]'))
+        vrp.addVehicle().setName('GROSS').setCapacity([2] as float[]).setCount(1).setVehicleMetricId(2)
+
+        when:
+        vrp.executeRoutePlanning()
+
+        then:
+        vrp.report.routes*.vehicle*.name == ['VOR', 'GROSS', 'NACH']
+    }
+
+    private static XFVRP fleetMainline(int truckCapacity) {
+        def vrp = new XFVRP()
+        vrp.setMetric(new EucledianMetric() {
+            @Override
+            float[] getDistanceAndTime(Node from, Node to, Vehicle vehicle) {
+                def distance = getDistance(from, to, vehicle)
+                return [distance, distance * vehicle.vehicleMetricId] as float[]
+            }
+        })
+        vrp.parameters.setWithPDP(true)
+        vrp.parameters.setPredefinedSolutionString('''{
+            [D1|VOR](+1,HA:UNLOAD:1),
+            [D2|LKW](HA:LOAD:1,HB:UNLOAD:1),
+            [|NACH](HB:LOAD:1,-1,D3)
+        }''')
+        vrp.addOptType(XFVRPOptTypes.NONE)
+        vrp.addDepot().setExternID('D1')
+        vrp.addDepot().setExternID('D2').setXlong(4)
+        vrp.addDepot().setExternID('D3').setXlong(10)
+        vrp.addHub().setExternID('HA').setXlong(3).setHubType(HubType.TRANSSHIPMENT)
+                .setStorageCapacity([2] as float[]).setTransferDelay(2)
+        vrp.addHub().setExternID('HB').setXlong(7).setHubType(HubType.TRANSSHIPMENT)
+                .setStorageCapacity([2] as float[]).setTransferDelay(3)
+        vrp.addVehicle().setName('VOR').setCapacity([2] as float[]).setCount(1)
+                .setVehicleMetricId(1).setFixCost(10).setVarCost(1)
+        vrp.addVehicle().setName('LKW').setCapacity([truckCapacity] as float[]).setCount(1)
+                .setVehicleMetricId(2).setFixCost(20).setVarCost(2)
+        vrp.addVehicle().setName('NACH').setCapacity([2] as float[]).setCount(1)
+                .setVehicleMetricId(3).setFixCost(30).setVarCost(3)
+        vrp.addCustomer().setExternID('+1').setXlong(1).setShipID('1')
+                .setLoadType(LoadType.PICKUP).setServiceTime(5).setDemand(2).setPresetBlockVehicleList(['VOR'] as Set)
+        vrp.addCustomer().setExternID('-1').setXlong(9).setShipID('1')
+                .setLoadType(LoadType.DELIVERY).setServiceTime(2).setDemand(-2).setPresetBlockVehicleList(['NACH'] as Set)
+        return vrp
+    }
+
     def "Pairs fixed and inferred transfers even when a shipment ID matches a hub and shipment key"() {
         given:
         def vrp = presetVrp('{(+1,HA:UNLOAD:1),(HA:LOAD:1,HB:UNLOAD:1),(HB:LOAD:1,-1),(+HA:1,HA),(HA,-HA:1)}',
@@ -366,13 +453,29 @@ class HubSpec extends Specification {
 
         where:
         preset                                                          | count | reason
-        '{(+1),(HA:LOAD:1,HB:UNLOAD:1),(HB:LOAD:1,-1)}'                   | 3     | 'undelivered cargo'
+        '{(+1),(HA:LOAD:1,HB:UNLOAD:1),(HB:LOAD:1,-1)}'                   | 3     | 'Unmatched transfer'
         '{(+1,HA:UNLOAD:1),(HB:LOAD:1,-1)}'                              | 3     | 'Unmatched transfer'
         '{(+1,HA:UNLOAD:1),(HA,HB),(HB:LOAD:1,-1)}'                       | 3     | 'shipment endpoint or explicit transfer operation'
         '{(+1,HA:UNLOAD:1),(HA:LOAD:1,HB:UNLOAD:1)}'                      | 3     | 'both endpoints of shipment 1 on different preset routes'
         '{(+1,D:UNLOAD:1),(HA:LOAD:1,-1)}'                               | 3     | "Unknown transshipment hub 'D'"
         '{(+1,HA:UNLOAD:X),(HA:LOAD:1,-1)}'                              | 3     | "Unknown shipment 'X'"
         '{(+1,HA:UNLOAD:1),(HA:LOAD:1,HB:UNLOAD:1),(HB:LOAD:1,-1)}'        | 2     | 'Not enough vehicles'
+    }
+
+    def "Rejects an incomplete explicit handoff before querying the metric"() {
+        given:
+        def metric = Mock(Metric)
+        def vrp = presetVrp('{(+1,HA:UNLOAD:1),(HB:LOAD:1,-1)}', ['1'])
+        vrp.setMetric(metric)
+
+        when:
+        vrp.executeRoutePlanning()
+
+        then:
+        def error = thrown(XFVRPException)
+        error.type == XFVRPExceptionType.ILLEGAL_INPUT
+        error.message.contains('Unmatched transfer')
+        0 * metric._
     }
 
     def "Six routes serve direct deliveries and transfers in both directions with exact report times"() {
@@ -473,6 +576,21 @@ class HubSpec extends Specification {
 
         then:
         loading.serviceStart == 55
+    }
+
+    def "Rejects a replenish hub marker in a transfer preset"() {
+        given:
+        def vrp = presetVrp('{(R,+1,HA),(HA,-1)}', ['1'])
+        vrp.addHub().setExternID('R').setHubType(HubType.REPLENISH)
+
+        when:
+        vrp.executeRoutePlanning()
+
+        then:
+        def error = thrown(XFVRPException)
+        error.type == XFVRPExceptionType.ILLEGAL_INPUT
+        error.message.contains('Only transshipment hubs can be used as PDP preset markers: R')
+        vrp.report == null
     }
 
     def "Transfer presence follows route edits, copies and compaction"() {

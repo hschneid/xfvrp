@@ -2,9 +2,9 @@ package xf.xfvrp.opt.init.check.pdp;
 
 import xf.xfvrp.base.InvalidReason;
 import xf.xfvrp.base.Node;
+import xf.xfvrp.base.Vehicle;
 import xf.xfvrp.base.XFVRPModel;
 import xf.xfvrp.base.preset.BlockNameConverter;
-import xf.xfvrp.opt.Solution;
 import xf.xfvrp.opt.evaluation.EvaluationService;
 
 /**
@@ -21,7 +21,7 @@ public class PDPCheckService {
         Node pick = shipment[0];
         Node deli = shipment[1];
 
-        boolean isValid = checkVehicleType(model, pick, deli);
+        boolean isValid = checkVehicleType(model.getVehicle(), pick, deli);
         if (!isValid)
             return false;
 
@@ -34,16 +34,20 @@ public class PDPCheckService {
 
     /** Checks the trivial direct route without imposing blocks that involve other shipments. */
     public boolean checkDirect(XFVRPModel model, Node depot, Node pickup, Node delivery, EvaluationService evaluator) {
+        return checkDirect(model, model.getVehicle(), depot, pickup, delivery, evaluator);
+    }
+
+    /** Checks a direct route with a candidate vehicle from the shared model. */
+    public boolean checkDirect(XFVRPModel model, Vehicle vehicle, Node depot, Node pickup, Node delivery,
+                               EvaluationService evaluator) {
         var pick = pickup.copy();
         var drop = delivery.copy();
-        if (!checkVehicleType(model, pick, drop)) {
+        if (!checkVehicleType(vehicle, pick, drop)) {
             return false;
         }
         pick.setPresetBlockIdx(BlockNameConverter.UNDEF_BLOCK_IDX);
         drop.setPresetBlockIdx(BlockNameConverter.UNDEF_BLOCK_IDX);
-        var route = new Solution(model);
-        route.addRoute(new Node[]{depot, pick, drop, depot});
-        return evaluator.check(route).getPenalty() == 0;
+        return evaluator.isRouteLocallyFeasible(new Node[]{depot, pick, drop, depot}, model, vehicle);
     }
 
     private boolean checkTimeWindows(XFVRPModel model, Node depot, Node pick, Node deli) {
@@ -104,14 +108,14 @@ public class PDPCheckService {
         return true;
     }
 
-    private boolean checkVehicleType(XFVRPModel model, Node pick, Node deli) {
+    private boolean checkVehicleType(Vehicle vehicle, Node pick, Node deli) {
         // Check if customer is allowed for this vehicle type
-        if (!pick.getPresetBlockVehicleList().isEmpty() && !pick.getPresetBlockVehicleList().contains(model.getVehicle().getIdx())) {
+        if (!pick.getPresetBlockVehicleList().isEmpty() && !pick.getPresetBlockVehicleList().contains(vehicle.getIdx())) {
             pick.setInvalidReason(InvalidReason.WRONG_VEHICLE_TYPE);
             return false;
         }
         // Check if customer is allowed for this vehicle type
-        if (!deli.getPresetBlockVehicleList().isEmpty() && !deli.getPresetBlockVehicleList().contains(model.getVehicle().getIdx())) {
+        if (!deli.getPresetBlockVehicleList().isEmpty() && !deli.getPresetBlockVehicleList().contains(vehicle.getIdx())) {
             deli.setInvalidReason(InvalidReason.WRONG_VEHICLE_TYPE);
             return false;
         }

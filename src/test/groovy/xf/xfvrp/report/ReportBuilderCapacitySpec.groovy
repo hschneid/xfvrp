@@ -1,394 +1,95 @@
 package xf.xfvrp.report
 
 import spock.lang.Specification
-import util.instances.Helper
-import util.instances.TestNode
-import util.instances.TestVehicle
-import util.instances.TestXFVRPModel
-import xf.xfvrp.base.*
-import xf.xfvrp.report.build.ReportBuilder
+import xf.xfvrp.XFVRP
+import xf.xfvrp.base.LoadType
+import xf.xfvrp.base.metric.EucledianMetric
 
 class ReportBuilderCapacitySpec extends Specification {
 
-	def service = new ReportBuilder()
+    def "Reports leg distances and total distance of a fixed route"() {
+        given:
+        def vrp = setupVrp([3, 3], '{(1,2,3)}', [LoadType.DELIVERY] * 3, [[1, 1]] * 3)
 
-	def nd = new TestNode(
-	externID: "DEP",
-	siteType: SiteType.DEPOT,
-	demand: [0, 0],
-	timeWindow: [[0,99],[2,99]]
-	).getNode()
+        when:
+        vrp.executeRoutePlanning()
+        def routes = vrp.report.routes
 
-	def sol
+        then:
+        routes.size() == 1
+        routes[0].summary.overloads.toList() == [0, 0]
+        routes[0].summary.nbrOfEvents == 5
+        routes[0].events*.ID == ['DEP', '1', '2', '3', 'DEP']
+        routes[0].events*.distance.withIndex().every { actual, i ->
+            Math.abs(actual - [0, 1.414, 1, 1.414, 1][i]) < 0.001
+        }
+        Math.abs(routes[0].summary.distance - 4.828) < 0.001
+    }
 
-	def "Distance"() {
-		def v = new TestVehicle(name: "V1", capacity: [3, 3]).getVehicle()
-		def model = initScen1(v, LoadType.DELIVERY)
-		def n = model.getNodes()
+    def "Reports compartment loads and overloads for #type with capacities #capacity"() {
+        given:
+        def vrp = setupVrp(capacity, '{(1,2,3)}', [type] * 3, [[1, 1]] * 3)
 
-		sol = Helper.set(model, [nd, n[1], n[2], n[3], nd] as Node[])
+        when:
+        vrp.executeRoutePlanning()
+        def report = vrp.report
+        def route = report.routes[0]
 
-		when:
-		def result = service.getReport(sol)
+        then:
+        report.routes.size() == 1
+        report.summary.overloads.toList() == overload
+        report.summary.getOverload(route.vehicle) == overload[0]
+        route.summary.deliveries.toList() == deliveries
+        route.summary.pickups.toList() == pickups
+        route.events*.loadType == [LoadType.PRELOAD_AT_DEPOT, type, type, type, LoadType.UNDEF]
+        route.events.collect { it.amounts.toList() } == [deliveries, [1, 1], [1, 1], [1, 1], [0, 0]]
 
-		then:
-		result != null
-		result.getSummary().getOverloads()[0] == 0
-		result.getRoutes().size() == 1
-		result.getRoutes().get(0).getSummary().getNbrOfEvents() == 5
-		result.getRoutes().get(0).getEvents().size() == 5
-		Math.abs(result.getRoutes().get(0).getEvents().get(0).getDistance() - 0) < 0.001
-		Math.abs(result.getRoutes().get(0).getEvents().get(1).getDistance() - 1.414) < 0.001
-		Math.abs(result.getRoutes().get(0).getEvents().get(2).getDistance() - 1) < 0.001
-		Math.abs(result.getRoutes().get(0).getEvents().get(3).getDistance() - 1.414) < 0.001
-		Math.abs(result.getRoutes().get(0).getEvents().get(4).getDistance() - 1) < 0.001
-		Math.abs(result.getRoutes().get(0).getSummary().getDistance() - 4.828) < 0.001
-	}
+        where:
+        type              | capacity | overload | deliveries | pickups
+        LoadType.DELIVERY | [3, 3]   | [0, 0]   | [3, 3]     | [0, 0]
+        LoadType.DELIVERY | [1, 3]   | [2, 0]   | [3, 3]     | [0, 0]
+        LoadType.DELIVERY | [3, 2]   | [0, 1]   | [3, 3]     | [0, 0]
+        LoadType.PICKUP   | [3, 3]   | [0, 0]   | [0, 0]     | [3, 3]
+        LoadType.PICKUP   | [1, 3]   | [2, 0]   | [0, 0]     | [3, 3]
+        LoadType.PICKUP   | [3, 2]   | [0, 1]   | [0, 0]     | [3, 3]
+    }
 
-	def "Delivery - 2 capacity, all clear"() {
-		def v = new TestVehicle(name: "V1", capacity: [3, 3]).getVehicle()
-		def model = initScen1(v, LoadType.DELIVERY)
-		def n = model.getNodes()
+    def "Reports how the order of mixed stops affects peak load: #order"() {
+        given:
+        def types = [LoadType.DELIVERY, LoadType.PICKUP, LoadType.DELIVERY]
+        def demands = [[1, 1], [3, 1], [2, 1]]
+        def vrp = setupVrp([3, 3], '{(' + order.join(',') + ')}', types, demands)
 
-		sol = Helper.set(model, [nd, n[1], n[2], n[3], nd] as Node[])
+        when:
+        vrp.executeRoutePlanning()
+        def report = vrp.report
+        def route = report.routes[0]
 
-		when:
-		def result = service.getReport(sol)
+        then:
+        report.routes.size() == 1
+        report.summary.overloads.toList() == overload
+        route.summary.deliveries.toList() == [3, 2]
+        route.summary.pickups.toList() == [3, 1]
+        route.events*.ID == ['DEP'] + order*.toString() + ['DEP']
+        route.events*.loadType == [LoadType.PRELOAD_AT_DEPOT] + order.collect { types[it - 1] } + [LoadType.UNDEF]
+        route.events.collect { it.amounts.toList() } == [[3, 2]] + order.collect { demands[it - 1] } + [[0, 0]]
 
-		then:
-		result != null
-		result.getSummary().getOverloads()[0] == 0
-		result.getRoutes().size() == 1
-		result.getRoutes().get(0).getSummary().getDeliveries()[0] == 3
-		result.getRoutes().get(0).getSummary().getDeliveries()[1] == 3
-		result.getRoutes().get(0).getSummary().getPickups()[0] == 0
-		result.getRoutes().get(0).getSummary().getPickups()[1] == 0
-		Math.abs(result.getRoutes().get(0).getEvents().get(0).getAmounts()[0] - 3) < 0.001
-		result.getRoutes().get(0).getEvents().get(0).getLoadType() == LoadType.PRELOAD_AT_DEPOT
-		Math.abs(result.getRoutes().get(0).getEvents().get(1).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(1).getLoadType() == LoadType.DELIVERY
-		Math.abs(result.getRoutes().get(0).getEvents().get(2).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(2).getLoadType() == LoadType.DELIVERY
-		Math.abs(result.getRoutes().get(0).getEvents().get(3).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(3).getLoadType() == LoadType.DELIVERY
-		Math.abs(result.getRoutes().get(0).getEvents().get(4).getAmounts()[0] - 0) < 0.001
-		result.getRoutes().get(0).getEvents().get(4).getLoadType() == LoadType.UNDEF
-	}
+        where:
+        order     | overload
+        [1, 3, 2] | [0, 0]
+        [1, 2, 3] | [2, 0]
+    }
 
-	def "Delivery - 2 capacity, first fail"() {
-		def v = new TestVehicle(name: "V1", capacity: [1, 3]).getVehicle()
-		def model = initScen1(v, LoadType.DELIVERY)
-		def n = model.getNodes()
-
-		sol = Helper.set(model, [nd, n[1], n[2], n[3], nd] as Node[])
-
-		when:
-		def result = service.getReport(sol)
-
-		then:
-		result != null
-		result.getSummary().getOverload(v) == 2
-		result.getSummary().getOverloads()[0] == 2
-		result.getSummary().getOverloads()[1] == 0
-		result.getRoutes().size() == 1
-		result.getRoutes().get(0).getSummary().getDeliveries()[0] == 3
-		result.getRoutes().get(0).getSummary().getDeliveries()[1] == 3
-		result.getRoutes().get(0).getSummary().getPickups()[0] == 0
-		result.getRoutes().get(0).getSummary().getPickups()[1] == 0
-		Math.abs(result.getRoutes().get(0).getEvents().get(0).getAmounts()[0] - 3) < 0.001
-		result.getRoutes().get(0).getEvents().get(0).getLoadType() == LoadType.PRELOAD_AT_DEPOT
-		Math.abs(result.getRoutes().get(0).getEvents().get(1).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(1).getLoadType() == LoadType.DELIVERY
-		Math.abs(result.getRoutes().get(0).getEvents().get(2).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(2).getLoadType() == LoadType.DELIVERY
-		Math.abs(result.getRoutes().get(0).getEvents().get(3).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(3).getLoadType() == LoadType.DELIVERY
-		Math.abs(result.getRoutes().get(0).getEvents().get(4).getAmounts()[0] - 0) < 0.001
-		result.getRoutes().get(0).getEvents().get(4).getLoadType() == LoadType.UNDEF
-	}
-
-	def "Delivery - 2 capacity, second fail"() {
-		def v = new TestVehicle(name: "V1", capacity: [3, 2]).getVehicle()
-		def model = initScen1(v, LoadType.DELIVERY)
-		def n = model.getNodes()
-
-		sol = Helper.set(model, [nd, n[1], n[2], n[3], nd] as Node[])
-
-		when:
-		def result = service.getReport(sol)
-
-		then:
-		result != null
-		result.getSummary().getOverload(v) == 0
-		result.getSummary().getOverloads()[0] == 0
-		result.getSummary().getOverloads()[1] == 1
-		result.getRoutes().size() == 1
-		result.getRoutes().get(0).getSummary().getDeliveries()[0] == 3
-		result.getRoutes().get(0).getSummary().getDeliveries()[1] == 3
-		result.getRoutes().get(0).getSummary().getPickups()[0] == 0
-		result.getRoutes().get(0).getSummary().getPickups()[1] == 0
-		Math.abs(result.getRoutes().get(0).getEvents().get(0).getAmounts()[0] - 3) < 0.001
-		result.getRoutes().get(0).getEvents().get(0).getLoadType() == LoadType.PRELOAD_AT_DEPOT
-		Math.abs(result.getRoutes().get(0).getEvents().get(1).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(1).getLoadType() == LoadType.DELIVERY
-		Math.abs(result.getRoutes().get(0).getEvents().get(2).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(2).getLoadType() == LoadType.DELIVERY
-		Math.abs(result.getRoutes().get(0).getEvents().get(3).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(3).getLoadType() == LoadType.DELIVERY
-		Math.abs(result.getRoutes().get(0).getEvents().get(4).getAmounts()[0] - 0) < 0.001
-		result.getRoutes().get(0).getEvents().get(4).getLoadType() == LoadType.UNDEF
-	}
-
-	def "Pickup - 2 capacity, all clear"() {
-		def v = new TestVehicle(name: "V1", capacity: [3, 3]).getVehicle()
-		def model = initScen1(v, LoadType.PICKUP)
-		def n = model.getNodes()
-
-		sol = Helper.set(model, [nd, n[1], n[2], n[3], nd] as Node[])
-
-		when:
-		def result = service.getReport(sol)
-
-		then:
-		result != null
-		result.getSummary().getOverloads()[0] == 0
-		result.getSummary().getOverloads()[1] == 0
-		result.getRoutes().size() == 1
-		result.getRoutes().get(0).getSummary().getDeliveries()[0] == 0
-		result.getRoutes().get(0).getSummary().getDeliveries()[1] == 0
-		result.getRoutes().get(0).getSummary().getPickups()[0] == 3
-		result.getRoutes().get(0).getSummary().getPickups()[1] == 3
-		Math.abs(result.getRoutes().get(0).getEvents().get(0).getAmounts()[0] - 0) < 0.001
-		result.getRoutes().get(0).getEvents().get(0).getLoadType() == LoadType.PRELOAD_AT_DEPOT
-		Math.abs(result.getRoutes().get(0).getEvents().get(1).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(1).getLoadType() == LoadType.PICKUP
-		Math.abs(result.getRoutes().get(0).getEvents().get(2).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(2).getLoadType() == LoadType.PICKUP
-		Math.abs(result.getRoutes().get(0).getEvents().get(3).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(3).getLoadType() == LoadType.PICKUP
-		Math.abs(result.getRoutes().get(0).getEvents().get(4).getAmounts()[0] - 0) < 0.001
-		result.getRoutes().get(0).getEvents().get(4).getLoadType() == LoadType.UNDEF
-	}
-
-	def "Pickup - 2 capacity, first fail"() {
-		def v = new TestVehicle(name: "V1", capacity: [1, 3]).getVehicle()
-		def model = initScen1(v, LoadType.PICKUP)
-		def n = model.getNodes()
-
-		sol = Helper.set(model, [nd, n[1], n[2], n[3], nd] as Node[])
-
-		when:
-		def result = service.getReport(sol)
-
-		then:
-		result != null
-		result.getSummary().getOverloads()[0] == 2
-		result.getSummary().getOverloads()[1] == 0
-		result.getRoutes().size() == 1
-		result.getRoutes().get(0).getSummary().getDeliveries()[0] == 0
-		result.getRoutes().get(0).getSummary().getDeliveries()[1] == 0
-		result.getRoutes().get(0).getSummary().getPickups()[0] == 3
-		result.getRoutes().get(0).getSummary().getPickups()[1] == 3
-		Math.abs(result.getRoutes().get(0).getEvents().get(0).getAmounts()[0] - 0) < 0.001
-		result.getRoutes().get(0).getEvents().get(0).getLoadType() == LoadType.PRELOAD_AT_DEPOT
-		Math.abs(result.getRoutes().get(0).getEvents().get(1).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(1).getLoadType() == LoadType.PICKUP
-		Math.abs(result.getRoutes().get(0).getEvents().get(2).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(2).getLoadType() == LoadType.PICKUP
-		Math.abs(result.getRoutes().get(0).getEvents().get(3).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(3).getLoadType() == LoadType.PICKUP
-		Math.abs(result.getRoutes().get(0).getEvents().get(4).getAmounts()[0] - 0) < 0.001
-		result.getRoutes().get(0).getEvents().get(4).getLoadType() == LoadType.UNDEF
-	}
-
-	def "Pickup - 2 capacity, second fail"() {
-		def v = new TestVehicle(name: "V1", capacity: [3, 2]).getVehicle()
-		def model = initScen1(v, LoadType.PICKUP)
-		def n = model.getNodes()
-
-		sol = Helper.set(model, [nd, n[1], n[2], n[3], nd] as Node[])
-
-		when:
-		def result = service.getReport(sol)
-
-		then:
-		result != null
-		result.getSummary().getOverloads()[0] == 0
-		result.getSummary().getOverloads()[1] == 1
-		result.getRoutes().size() == 1
-		result.getRoutes().get(0).getSummary().getDeliveries()[0] == 0
-		result.getRoutes().get(0).getSummary().getDeliveries()[1] == 0
-		result.getRoutes().get(0).getSummary().getPickups()[0] == 3
-		result.getRoutes().get(0).getSummary().getPickups()[1] == 3
-		Math.abs(result.getRoutes().get(0).getEvents().get(0).getAmounts()[0] - 0) < 0.001
-		result.getRoutes().get(0).getEvents().get(0).getLoadType() == LoadType.PRELOAD_AT_DEPOT
-		Math.abs(result.getRoutes().get(0).getEvents().get(1).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(1).getLoadType() == LoadType.PICKUP
-		Math.abs(result.getRoutes().get(0).getEvents().get(2).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(2).getLoadType() == LoadType.PICKUP
-		Math.abs(result.getRoutes().get(0).getEvents().get(3).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(3).getLoadType() == LoadType.PICKUP
-		Math.abs(result.getRoutes().get(0).getEvents().get(4).getAmounts()[0] - 0) < 0.001
-		result.getRoutes().get(0).getEvents().get(4).getLoadType() == LoadType.UNDEF
-	}
-
-	def "Pickup/Delivery - all clear"() {
-		def v = new TestVehicle(name: "V1", capacity: [3, 3]).getVehicle()
-		def model = initScen2(v)
-		def n = model.getNodes()
-
-		sol = Helper.set(model, [nd, n[1], n[3], n[2], nd] as Node[])
-
-		when:
-		def result = service.getReport(sol)
-
-		then:
-		result != null
-		result.getSummary().getOverloads()[0] == 0
-		result.getSummary().getOverloads()[1] == 0
-		result.getRoutes().size() == 1
-		result.getRoutes().get(0).getSummary().getDeliveries()[0] == 3
-		result.getRoutes().get(0).getSummary().getDeliveries()[1] == 2
-		result.getRoutes().get(0).getSummary().getPickups()[0] == 3
-		result.getRoutes().get(0).getSummary().getPickups()[1] == 1
-		Math.abs(result.getRoutes().get(0).getEvents().get(0).getAmounts()[0] - 3) < 0.001
-		result.getRoutes().get(0).getEvents().get(0).getLoadType() == LoadType.PRELOAD_AT_DEPOT
-		Math.abs(result.getRoutes().get(0).getEvents().get(1).getAmounts()[0] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(1).getLoadType() == LoadType.DELIVERY
-		Math.abs(result.getRoutes().get(0).getEvents().get(2).getAmounts()[0] - 2) < 0.001
-		result.getRoutes().get(0).getEvents().get(2).getLoadType() == LoadType.DELIVERY
-		Math.abs(result.getRoutes().get(0).getEvents().get(3).getAmounts()[0] - 3) < 0.001
-		result.getRoutes().get(0).getEvents().get(3).getLoadType() == LoadType.PICKUP
-		Math.abs(result.getRoutes().get(0).getEvents().get(4).getAmounts()[0] - 0) < 0.001
-		result.getRoutes().get(0).getEvents().get(4).getLoadType() == LoadType.UNDEF
-
-		Math.abs(result.getRoutes().get(0).getEvents().get(0).getAmounts()[1] - 2) < 0.001
-		result.getRoutes().get(0).getEvents().get(0).getLoadType() == LoadType.PRELOAD_AT_DEPOT
-		Math.abs(result.getRoutes().get(0).getEvents().get(1).getAmounts()[1] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(1).getLoadType() == LoadType.DELIVERY
-		Math.abs(result.getRoutes().get(0).getEvents().get(2).getAmounts()[1] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(2).getLoadType() == LoadType.DELIVERY
-		Math.abs(result.getRoutes().get(0).getEvents().get(3).getAmounts()[1] - 1) < 0.001
-		result.getRoutes().get(0).getEvents().get(3).getLoadType() == LoadType.PICKUP
-		Math.abs(result.getRoutes().get(0).getEvents().get(4).getAmounts()[1] - 0) < 0.001
-		result.getRoutes().get(0).getEvents().get(4).getLoadType() == LoadType.UNDEF
-	}
-
-	def "Pickup/Delivery - wrong route order"() {
-		def v = new TestVehicle(name: "V1", capacity: [3, 3]).getVehicle()
-		def model = initScen2(v)
-		def n = model.getNodes()
-
-		sol = Helper.set(model, [nd, n[1], n[2], n[3], nd] as Node[])
-
-		when:
-		def result = service.getReport(sol)
-
-		then:
-		result != null
-
-		result.getSummary().getOverloads()[0] == 2
-		result.getSummary().getOverloads()[1] == 0
-		result.getRoutes().size() == 1
-		result.getRoutes().get(0).getSummary().getDeliveries()[0] == 3
-		result.getRoutes().get(0).getSummary().getDeliveries()[1] == 2
-		result.getRoutes().get(0).getSummary().getPickups()[0] == 3
-		result.getRoutes().get(0).getSummary().getPickups()[1] == 1
-
-		checkAmount(result, 0, 3, LoadType.PRELOAD_AT_DEPOT)
-		checkAmount(result, 1, 1, LoadType.DELIVERY)
-		checkAmount(result, 2, 3, LoadType.PICKUP)
-		checkAmount(result, 3, 2, LoadType.DELIVERY)
-		checkAmount(result, 4, 0, LoadType.UNDEF)
-	}
-
-	private static void checkAmount(Report result, int eventIdx, float amountVal, LoadType type) {
-		assert Math.abs(result.getRoutes().get(0).getEvents().get(eventIdx).getAmounts()[0] - amountVal) < 0.001
-		assert result.getRoutes().get(0).getEvents().get(eventIdx).getLoadType() == type
-	}
-
-
-	XFVRPModel initScen1(Vehicle v, LoadType loadType) {
-		def n1 = new TestNode(
-				globalIdx: 1,
-				externID: "1",
-				xlong: 1,
-				ylat: 1,
-				geoId: 1,
-				demand: [1, 1],
-				timeWindow: [[0,2],[2,6]],
-				loadType: loadType)
-				.getNode()
-		def n2 = new TestNode(
-				globalIdx: 2,
-				externID: "2",
-				xlong: 0,
-				ylat: 1,
-				geoId: 2,
-				demand: [1, 1],
-				timeWindow: [[0,2],[2,6]],
-				loadType: loadType)
-				.getNode()
-		def n3 = new TestNode(
-				globalIdx: 3,
-				externID: "3",
-				xlong: 1,
-				ylat: 0,
-				geoId: 3,
-				demand: [1, 1],
-				timeWindow: [[0,2],[2,6]],
-				loadType: loadType)
-				.getNode()
-
-		nd.setIdx(0)
-		n1.setIdx(1)
-		n2.setIdx(2)
-		n3.setIdx(3)
-
-		def nodes = [nd, n1, n2, n3] as Node[]
-
-		return TestXFVRPModel.get(Arrays.asList(nodes), v)
-	}
-
-	XFVRPModel initScen2(Vehicle v) {
-		def n1 = new TestNode(
-				globalIdx: 1,
-				externID: "1",
-				xlong: 1,
-				ylat: 1,
-				geoId: 1,
-				demand: [1, 1],
-				timeWindow: [[0,2],[2,6]],
-				loadType: LoadType.DELIVERY)
-				.getNode()
-		def n2 = new TestNode(
-				globalIdx: 2,
-				externID: "2",
-				xlong: 0,
-				ylat: 1,
-				geoId: 2,
-				demand: [3, 1],
-				timeWindow: [[0,2],[2,6]],
-				loadType: LoadType.PICKUP)
-				.getNode()
-		def n3 = new TestNode(
-				globalIdx: 3,
-				externID: "3",
-				xlong: 1,
-				ylat: 0,
-				geoId: 3,
-				demand: [2, 1],
-				timeWindow: [[0,2],[2,6]],
-				loadType: LoadType.DELIVERY)
-				.getNode()
-
-		nd.setIdx(0)
-		n1.setIdx(1)
-		n2.setIdx(2)
-		n3.setIdx(3)
-
-		def nodes = [nd, n1, n2, n3] as Node[]
-
-		return TestXFVRPModel.get(Arrays.asList(nodes), v)
-	}
+    private static XFVRP setupVrp(List<Integer> capacity, String preset, List<LoadType> types, List<List<Integer>> demands) {
+        def vrp = new XFVRP()
+        vrp.setMetric(new EucledianMetric())
+        vrp.addDepot().setExternID('DEP').setTimeWindow(0, 99)
+        vrp.addVehicle().setName('V1').setCapacity(capacity as float[]).setCount(1)
+        [[1, 1], [0, 1], [1, 0]].eachWithIndex { point, i ->
+            vrp.addCustomer().setExternID((i + 1).toString()).setXlong(point[0]).setYlat(point[1])
+                    .setDemand(demands[i] as float[]).setLoadType(types[i])
+        }
+        vrp.parameters.setPredefinedSolutionString(preset)
+        return vrp
+    }
 }

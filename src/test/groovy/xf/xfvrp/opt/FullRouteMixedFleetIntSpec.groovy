@@ -9,10 +9,26 @@ import xf.xfvrp.base.exception.XFVRPException
 import xf.xfvrp.base.metric.EucledianMetric
 import xf.xfvrp.base.metric.Metrics
 import xf.xfvrp.base.monitor.DefaultStatusMonitor
+import xf.xfvrp.opt.fleetmix.InTurnMixedFleetHeuristic
 
 import java.util.concurrent.atomic.AtomicInteger
 
 class FullRouteMixedFleetIntSpec extends Specification {
+
+	def "Uses the fleet heuristic configured on XFVRP"() {
+		given:
+		def vrp = buildXFVRP()
+		def heuristic = Spy(InTurnMixedFleetHeuristic)
+		vrp.mixedFleetHeuristic = heuristic
+		vrp.addCustomer().setExternID('A').setDemand(1)
+
+		when:
+		vrp.executeRoutePlanning()
+
+		then:
+		1 * heuristic.execute(_, _, _, _, _, _, _)
+		vrp.report.routes[0].events*.ID == ['nD', 'A', 'nD']
+	}
 
 	def "test default mixed fleet heuristic with 3 vehicles"() {
 		XFVRP xfvrp = buildXFVRP()

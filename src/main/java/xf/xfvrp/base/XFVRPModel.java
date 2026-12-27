@@ -30,11 +30,12 @@ public class XFVRPModel {
 	protected final int nbrOfShipments;
 
 	protected final Node[] nodes;
-	protected final InternalMetric metric;
-	protected final InternalMetric optMetric;
 	protected final CompartmentType[] compartments;
 
-	protected final Vehicle vehicle;
+	private final Vehicle[] vehicles;
+	private final InternalMetric[] metrics;
+	private final InternalMetric[] optMetrics;
+	private final boolean fleet;
 
 	protected final XFVRPParameter parameter;
 	
@@ -49,9 +50,10 @@ public class XFVRPModel {
 		transshipmentSites = false;
 		nbrOfShipments = 0;
 		nodes = null;
-		metric = null;
-		optMetric = null;
-		vehicle = null;
+		vehicles = new Vehicle[1];
+		metrics = new InternalMetric[1];
+		optMetrics = new InternalMetric[1];
+		fleet = false;
 		parameter = null;
 		blockCountArr = null;
 		compartments = null;
@@ -65,10 +67,23 @@ public class XFVRPModel {
 	 * but only replenish hubs provide replenishment.
 	 */
 	public XFVRPModel(Node[] nodes, CompartmentType[] compartmentTypes, InternalMetric metric, InternalMetric optMetric, Vehicle vehicle, XFVRPParameter parameter) {
+		this(nodes, compartmentTypes, new Vehicle[]{vehicle}, new InternalMetric[]{metric},
+				new InternalMetric[]{optMetric}, parameter, false);
+	}
+
+	/** Builds a shared model whose route metrics are indexed by the imported vehicle index. */
+	public static XFVRPModel forFleet(Node[] nodes, CompartmentType[] compartments, Vehicle[] vehicles,
+	                                  InternalMetric[] metrics, InternalMetric[] optMetrics, XFVRPParameter parameter) {
+		return new XFVRPModel(nodes, compartments, vehicles.clone(), metrics, optMetrics, parameter, true);
+	}
+
+	private XFVRPModel(Node[] nodes, CompartmentType[] compartmentTypes, Vehicle[] vehicles, InternalMetric[] metrics,
+	                   InternalMetric[] optMetrics, XFVRPParameter parameter, boolean fleet) {
 		this.nodes = nodes;
-		this.metric = metric;
-		this.optMetric = optMetric;
-		this.vehicle = vehicle;
+		this.vehicles = vehicles;
+		this.metrics = metrics;
+		this.optMetrics = optMetrics;
+		this.fleet = fleet;
 		this.parameter = parameter;
 
 		// Counts the number of different depots and max block number
@@ -104,6 +119,37 @@ public class XFVRPModel {
 		this.compartments = compartmentTypes;
 	}
 
+	/** Reports whether this model is for a plan whose routes are assigned from a fleet. */
+	public boolean hasFleet() {
+		return fleet;
+	}
+
+	/** Returns the vehicles in import order, or just the model vehicle for a single-type plan. */
+	public Vehicle[] getVehicles() {
+		return vehicles.clone();
+	}
+
+	/** Resolves a route's vehicle from its start depot, or from the single-type model. */
+	public Vehicle getRouteVehicle(Node start) {
+		if (!hasFleet()) {
+			return getVehicle();
+		}
+		var assigned = start.getVehicle();
+		if (assigned == null || assigned.getIdx() < 0 || assigned.getIdx() >= vehicles.length
+				|| vehicles[assigned.getIdx()] != assigned) {
+			throw new IllegalStateException("A route in a fixed fleet plan requires a vehicle from its model.");
+		}
+		return assigned;
+	}
+
+	/** Returns the travel metric of a vehicle in this model. */
+	public InternalMetric getMetric(Vehicle type) {
+		if (!hasFleet()) {
+			return metrics[0];
+		}
+		return metrics[type.getIdx()];
+	}
+
 	/** Returns the customer nodes, excluding depots and all hub roles. */
 	public Node[] getCustomerNodes() {
 		return Arrays.copyOfRange(nodes, nbrOfDepots + nbrOfHubs, nodes.length);
@@ -117,7 +163,7 @@ public class XFVRPModel {
 	 * @return travel time
 	 */
 	public float getTime(Node n1, Node n2) {
-		return metric.getTime(n1, n2);
+		return metrics[0].getTime(n1, n2);
 	}
 
 	/**
@@ -128,7 +174,7 @@ public class XFVRPModel {
 	 * @return distance
 	 */
 	public float getDistance(Node n1, Node n2) {
-		return metric.getDistance(n1, n2);
+		return metrics[0].getDistance(n1, n2);
 	}
 	
 	/**
@@ -141,7 +187,7 @@ public class XFVRPModel {
 	 * @return distance for optimization
 	 */
 	public float getDistanceForOptimization(Node n1, Node n2) {
-		return optMetric.getDistance(n1, n2);
+		return optMetrics[0].getDistance(n1, n2);
 	}
 
 	/**
@@ -152,7 +198,7 @@ public class XFVRPModel {
 	 * @return a tupel of distance (0) and travel time (1)
 	 */
 	public float[] getDistanceAndTime(Node n1, Node n2) {
-		return metric.getDistanceAndTime(n1, n2);
+		return metrics[0].getDistanceAndTime(n1, n2);
 	}
 
 	public int getNbrOfDepots() {
@@ -178,7 +224,7 @@ public class XFVRPModel {
 	}
 
 	public Vehicle getVehicle() {
-		return vehicle;
+		return vehicles[0];
 	}
 
 	public XFVRPParameter getParameter() {

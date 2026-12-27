@@ -1,8 +1,5 @@
 package xf.xfvrp.base;
 
-import xf.xfvrp.opt.fleetmix.DefaultMixedFleetHeuristic;
-import xf.xfvrp.opt.fleetmix.IMixedFleetHeuristic;
-
 import java.io.Serializable;
 
 /** 
@@ -60,8 +57,6 @@ public class XFVRPParameter implements Serializable {
 	 * Parameter for planning a pickup-and-delivery problem (dial-a-ride)
 	 */
 	private boolean isWithPDP = false;
-	
-	IMixedFleetHeuristic mixedFleetHeuristic = new DefaultMixedFleetHeuristic();
 	
 	/**
 	 * Reset of all parameters to default value
@@ -130,9 +125,11 @@ public class XFVRPParameter implements Serializable {
 	/**
 	 * Insert a node sequence, which will be used to generate an initial solution.
 	 * Multiple patterns can be given. A Node-Id must be given in node sequence as
-	 * external id. In patterns an ID must be unique.
+	 * external id. A block can start with {@code [depot|vehicle]} to fix its depot
+	 * and vehicle type by their imported IDs. Either field may be empty. Single
+	 * quotes protect delimiters in IDs; two quotes inside a quoted ID represent one apostrophe.
 	 *
-	 * @param predefinedSolutionString Format: {(Node-Id,Node-Id,...),(...)}
+	 * @param predefinedSolutionString Format: {@code {(A,B),(C,D)}} or {@code {[D1|VAN](A,B),(C,D)}}
 	 */
 	public final void setPredefinedSolutionString(String predefinedSolutionString) {
 		this.predefinedSolutionString = predefinedSolutionString;
@@ -229,11 +226,4 @@ public class XFVRPParameter implements Serializable {
 		this.maxRunningTimeInSec = maxRunningTimeInSec;
 	}
 	
-	public IMixedFleetHeuristic getMixedFleetHeuristic() {
-		return mixedFleetHeuristic;
-	}
-	
-	public void setMixedFleetHeuristic(IMixedFleetHeuristic mixedFleetHeuristic) {
-		this.mixedFleetHeuristic = mixedFleetHeuristic;
-	}
 }

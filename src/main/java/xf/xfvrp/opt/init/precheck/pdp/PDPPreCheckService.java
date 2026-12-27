@@ -40,7 +40,7 @@ public class PDPPreCheckService {
     }
 
     private List<Node> getCustomers(Map<SiteType, List<Node>> nodesPerType) {
-        return new ArrayList<>(nodesPerType.get(SiteType.CUSTOMER));
+        return new ArrayList<>(nodesPerType.getOrDefault(SiteType.CUSTOMER, List.of()));
     }
 
     private void removeUncompleteShipments(List<Node> customers) {

@@ -5,8 +5,10 @@ import util.instances.Helper
 import util.instances.TestNode
 import util.instances.TestVehicle
 import util.instances.TestXFVRPModel
+import xf.xfvrp.XFVRP
 import xf.xfvrp.base.*
 import xf.xfvrp.base.exception.XFVRPException
+import xf.xfvrp.base.metric.EucledianMetric
 import xf.xfvrp.report.build.ReportBuilder
 
 class ReportBuilderStructureSpec extends Specification {
@@ -117,21 +119,25 @@ class ReportBuilderStructureSpec extends Specification {
 		thrown(XFVRPException)
 	}
 
-	def "Ignore empty routes"() {
-		def v = new TestVehicle(name: "V1", capacity: [3, 3]).getVehicle()
-		def model = initScen1(v, LoadType.DELIVERY)
-		def n = model.getNodes()
-
-		def sol = Helper.set(model, [nd, nd, nr, nr, n[2], n[3], n[4], nr, nd, nd] as Node[])
+	def "Ignores empty tours and surplus hub stops in a VRP preset"() {
+		given:
+		def vrp = new XFVRP()
+		vrp.setMetric(new EucledianMetric())
+		vrp.addDepot().setExternID('DEP')
+		vrp.addHub().setExternID('REP').setHubType(HubType.REPLENISH)
+		vrp.addVehicle().setName('V1').setCapacity([3, 3] as float[])
+		(1..3).each { vrp.addCustomer().setExternID(it.toString()).setXlong(it).setDemand([1, 1] as float[]) }
+		vrp.parameters.setPredefinedSolutionString('{(DEP,DEP,REP,REP,1,2,3,REP,DEP,DEP),(,)}')
 
 		when:
-		def result = service.getReport(sol)
+		vrp.executeRoutePlanning()
+		def result = vrp.report
 
 		then:
 		result != null
 		result.getSummary().getNbrOfUsedVehicles() == 1
 		result.getRoutes().size() == 1
-		result.getRoutes().get(0).getEvents().size() == 5
+		result.routes[0].events*.ID == ['DEP', '1', '2', '3', 'DEP']
 	}
 
 	XFVRPModel initScen1(Vehicle v, LoadType loadType) {

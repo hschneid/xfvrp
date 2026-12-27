@@ -18,7 +18,7 @@ public class ActiveNodeAnalyzer {
      * unused depot markers or unnecessary replenishments. Replenish hubs can be redundant
      * next to depots or other replenish hubs; the rule does not apply to transfer operations.
      *
-     * @return the active nodes, in their original route order
+     * @return the active nodes in their original order; may return the input if no stops were filtered
      */
     public static Node[] getActiveNodes(Node[] route) {
         boolean[] activeFlags = new boolean[route.length];
@@ -57,7 +57,9 @@ public class ActiveNodeAnalyzer {
         if (!activeFlags[0]) nbrOfInactiveNodes--;
         activeFlags[0] = true;
 
-
+        if (nbrOfInactiveNodes == 0) {
+            return route;
+        }
         return extract(route, activeFlags, nbrOfInactiveNodes);
     }
 

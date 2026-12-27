@@ -129,6 +129,7 @@ public class Solution implements Iterable<Node[]> {
         }
     }
 
+    /** Replaces the stops of a route. Builders and operators must preserve a fixed start, or create a new route. */
     public void setRoute(int routeIndex, Node[] route) {
         routes[routeIndex] = route;
         updateTransfers(routeIndex, route);

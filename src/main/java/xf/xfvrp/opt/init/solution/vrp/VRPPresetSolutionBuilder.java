@@ -9,6 +9,10 @@ import xf.xfvrp.base.monitor.StatusCode;
 import xf.xfvrp.base.monitor.StatusManager;
 import xf.xfvrp.opt.Solution;
 import xf.xfvrp.opt.init.PresetSolutionBuilderDataBag;
+import xf.xfvrp.opt.init.precheck.CheckedPreset.Route;
+import xf.xfvrp.opt.init.precheck.PresetPreCheck;
+import xf.xfvrp.opt.init.solution.FleetPresetBuilder;
+import xf.xfvrp.opt.init.solution.PresetRoutes;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -24,37 +28,106 @@ import java.util.List;
  **/
 public class VRPPresetSolutionBuilder {
 
-    private final VRPInitialSolutionBuilder initialSolutionBuilder = new VRPInitialSolutionBuilder();
-
     /**
      * Creates a first/initial solution from given preset information.
      * <p>
      * This builder is used, when user enters own solution data in input.
      */
     public Solution build(List<Node> nodes, XFVRPModel model, StatusManager statusManager) throws XFVRPException {
-        String predefinedSolutionString = model.getParameter().getPredefinedSolutionString();
+        var blocks = new PresetPreCheck().readRoutes(model.getParameter().getPredefinedSolutionString(), false,
+                model.getNodes(), model.getVehicles());
+        return build(nodes, model, statusManager, blocks);
+    }
 
-        if (!checkPredefinedSolutionString(predefinedSolutionString))
-            throw new XFVRPException(XFVRPExceptionType.ILLEGAL_INPUT, "The predefined solution string " + predefinedSolutionString + " is not valid.");
+    /** Builds the solution from the already checked preset blocks. */
+    public Solution build(List<Node> nodes, XFVRPModel model, StatusManager statusManager, List<Route> blocks) {
+        return new VRPInitialSolutionBuilder().fillRemainder(model, apply(nodes, model, statusManager, blocks));
+    }
+
+    /** Applies the preset to the eligible nodes without creating routes for the unassigned customers. */
+    public Plan apply(XFVRPModel model, StatusManager status, VRPPreset preset) {
+        List<Node> nodes;
+        if (model.hasFleet()) {
+            nodes = Arrays.asList(model.getNodes());
+        } else {
+            nodes = VRPInitialSolutionBuilder.getValidNodes(model.getCustomerNodes(), model);
+        }
+        return apply(nodes, model, status, preset.blocks());
+    }
+
+    Plan apply(List<Node> nodes, XFVRPModel model, StatusManager statusManager, List<Route> blocks) {
+        if (model.hasFleet()) {
+            return applyFleet(nodes, model, statusManager, blocks);
+        }
+        if (blocks.stream().anyMatch(Route::hasAssignments)) {
+            throw invalid("A preset with route assignments requires the full fleet model.");
+        }
+        var solution = new Solution(model);
+        if (nodes == null) {
+            return new Plan(solution, List.of(), List.of());
+        }
 
         PresetSolutionBuilderDataBag dataBag = prepare(nodes, model);
 
-        // Separate the solution string into the blocks
-        Solution solution = new Solution(model);
-        for (String presetBlock : split(predefinedSolutionString)) {
-            readPresetBlock(presetBlock, solution, dataBag, statusManager);
+        // Materialize each user-defined block.
+        for (var block : blocks) {
+            readPresetBlock(block.stops(), solution, dataBag, statusManager);
         }
 
-        // Put the unassigned customers with single routes into the solution
-        if (dataBag.getAvailableCustomers().size() > 0) {
-            Solution unassigedSolution = initialSolutionBuilder.generateSolution(
-                    new ArrayList<>(dataBag.getAvailableCustomers()),
-                    model
-            );
-            solution.addRoutes(unassigedSolution.getRoutes());
+        return new Plan(solution, List.of(), new ArrayList<>(dataBag.getAvailableCustomers()));
+    }
+
+    /** Keeps legacy splitting on bare blocks, but never splits a block that assigns a depot or vehicle. */
+    private Plan applyFleet(List<Node> nodes, XFVRPModel model, StatusManager statusManager, List<Route> blocks) {
+        var available = nodes.stream().filter(n -> n.getSiteType() == SiteType.CUSTOMER || n.isReplenishHub()).toList();
+        var data = prepare(available, model);
+        var drafts = new ArrayList<FleetPresetBuilder.Draft>();
+        for (var block : blocks) {
+            if (block.hasAssignments()) {
+                drafts.add(readHeadedBlock(block, data));
+            } else {
+                var bare = new Solution(model);
+                readPresetBlock(block.stops(), bare, data, statusManager);
+                addOccupiedDrafts(bare, drafts, false);
+            }
         }
 
-        return solution;
+        var remaining = data.getAvailableCustomers().stream().filter(n -> n.getSiteType() == SiteType.CUSTOMER)
+                .toList();
+        return new Plan(null, drafts, remaining);
+    }
+
+    private FleetPresetBuilder.Draft readHeadedBlock(Route block, PresetSolutionBuilderDataBag data) {
+        var depot = data.getNextDepot();
+        if (block.depot() != null) {
+            depot = block.depot();
+        }
+        var route = new ArrayList<Node>();
+        route.add(depot);
+        for (var entry : block.stops()) {
+            var node = data.getNode(entry.trim());
+            if (node.getSiteType() != SiteType.DEPOT) {
+                data.getAvailableCustomers().remove(node);
+                route.add(node);
+            }
+        }
+        route.add(depot);
+        return new FleetPresetBuilder.Draft(route.toArray(Node[]::new), block.vehicle(), false);
+    }
+
+    static void addOccupiedDrafts(Solution solution, List<FleetPresetBuilder.Draft> drafts, boolean chooseDepot) {
+        for (var route : solution) {
+            if (Arrays.stream(route).anyMatch(Node::isServiceStop)) {
+                drafts.add(new FleetPresetBuilder.Draft(route, null, chooseDepot));
+            }
+        }
+    }
+
+    /** The applied single-type solution or fleet drafts, and the orders still to assign. */
+    public record Plan(Solution solution, List<FleetPresetBuilder.Draft> drafts, List<Node> remaining) implements PresetRoutes {}
+
+    private XFVRPException invalid(String message) {
+        return new XFVRPException(XFVRPExceptionType.ILLEGAL_INPUT, message);
     }
 
     private PresetSolutionBuilderDataBag prepare(List<Node> nodes, XFVRPModel model) {
@@ -72,18 +145,8 @@ public class VRPPresetSolutionBuilder {
         return dataBag;
     }
 
-    private String[] split(String predefinedSolutionString) {
-        predefinedSolutionString = predefinedSolutionString.substring(1, predefinedSolutionString.length() - 1);
-        String[] predefinedBlocks = predefinedSolutionString.split("\\),\\(");
-        predefinedBlocks[0] = predefinedBlocks[0].substring(1);
-        predefinedBlocks[predefinedBlocks.length - 1] = predefinedBlocks[predefinedBlocks.length - 1].substring(0, predefinedBlocks[predefinedBlocks.length - 1].length() - 1);
-        return predefinedBlocks;
-    }
-
-    private void readPresetBlock(String block, Solution solution, PresetSolutionBuilderDataBag dataBag, StatusManager statusManager) {
-        String[] entries = block.split(",");
-
-        if (entries.length == 0)
+    private void readPresetBlock(List<String> entries, Solution solution, PresetSolutionBuilderDataBag dataBag, StatusManager statusManager) {
+        if (entries.isEmpty())
             return;
 
         // Every block has to start with a any depot
@@ -91,11 +154,11 @@ public class VRPPresetSolutionBuilder {
         route.add(dataBag.getNextDepot());
 
         // A block can hold customers and depots
-        for (int i = 0; i < entries.length; i++) {
-            if (dataBag.containsNode(entries[i].trim())) {
-                addEntry(route, dataBag, entries[i], solution, statusManager);
+        for (var entry : entries) {
+            if (dataBag.containsNode(entry.trim())) {
+                addEntry(route, dataBag, entry.trim(), solution, statusManager);
             } else {
-                statusManager.fireMessage(StatusCode.RUNNING, " Init warning - Node " + entries[i] + " is no valid customer (unknown).");
+                statusManager.fireMessage(StatusCode.RUNNING, " Init warning - Node " + entry + " is no valid customer (unknown).");
             }
         }
 
@@ -127,7 +190,4 @@ public class VRPPresetSolutionBuilder {
         }
     }
 
-    private boolean checkPredefinedSolutionString(String predefinedSolutionString) {
-        return predefinedSolutionString.matches("\\{(\\([^()]+\\),)*(\\([^()]+\\))+}");
-    }
 }

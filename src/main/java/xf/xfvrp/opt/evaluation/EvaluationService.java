@@ -54,7 +54,7 @@ public class EvaluationService {
     /**
      * Checks if routes are valid and returns the quality.
      * <p>
-     * Only the two routes changed by neighborhood search are checked in a classical plan.
+     * Only the changed routes are checked when they are independent. Each uses its assigned vehicle type.
      * Partial evaluation does not apply to transfers because waiting and storage depend on other routes.
      */
     public Quality check(Solution solution, int routeIdxA, int routeIdxB) throws XFVRPException {
@@ -88,22 +88,48 @@ public class EvaluationService {
             return;
         }
 
-        // Feasibility check
-        FeasibilityAnalzer.checkFeasibility(route);
-
-        Quality routeQuality = checkRoute(routeIdx, route, context);
+        var feasibility = FeasibilityAnalzer.checkFeasibility(route);
+        if (solution.getModel().hasFleet()) {
+            if (!feasibility.hasServiceStops()) {
+                solution.setRouteQuality(routeIdx, new RouteQuality(-1, null));
+                return;
+            }
+            context = contextBuilder.buildForRoute(solution.getModel(), route[0]);
+        }
+        Quality routeQuality = checkRoute(routeIdx, route, context, feasibility.hasTransfer());
 
         solution.setRouteQuality(routeIdx, routeQuality);
     }
 
-    private Quality checkRoute(int routeIdx, Node[] route, Context context) throws XFVRPException {
+    /**
+     * Checks a route in isolation. For transfers, this is a necessary check only:
+     * it does not verify matching operations, shared storage, or the resulting wait at each stop.
+     */
+    public boolean isRouteLocallyFeasible(Node[] route, XFVRPModel model, Vehicle vehicle) {
+        return isRouteLocallyFeasible(route, model, vehicle, FeasibilityAnalzer.checkFeasibility(route));
+    }
+
+    /** Checks a candidate using the report from a prior shape check of the same route. */
+    public boolean isRouteLocallyFeasible(Node[] route, XFVRPModel model, Vehicle vehicle, FeasibilityReport feasibility) {
+        try {
+            var context = contextBuilder.build(model, vehicle);
+            return checkRoute(0, route, context, feasibility.hasTransfer()).getPenalty() == 0;
+        } catch (InvalidPlan e) {
+            return false;
+        }
+    }
+
+    private Quality checkRoute(int routeIdx, Node[] route, Context context, boolean transfer) throws XFVRPException {
         RouteQuality q = new RouteQuality(routeIdx, null);
 
+        if (transfer) {
+            TransferEvaluationService.checkTransferRouteStops(route);
+        }
         route = ActiveNodeAnalyzer.getActiveNodes(route);
-        initializeRoute(route, context, false, null);
+        initializeRoute(route, context, transfer, null);
 
         for (int i = 1; i < route.length; i++) {
-            evaluateStop(q, context, route[i], false, 0, null);
+            evaluateStop(q, context, route[i], transfer, 0, null, false);
         }
 
         // Check of block preset penalty after last node
@@ -115,6 +141,11 @@ public class EvaluationService {
 
     /** Advances one route by a stop, with an optional release from another route. */
     float evaluateStop(Quality q, Context ctx, Node node, boolean transferRoute, float release, List<TransferEvent> transferEvents) {
+        return evaluateStop(q, ctx, node, transferRoute, release, transferEvents, true);
+    }
+
+    private float evaluateStop(Quality q, Context ctx, Node node, boolean transferRoute, float release,
+                               List<TransferEvent> transferEvents, boolean checkTransferWait) {
         ctx.setNextNode(node);
 
         // Times and distances
@@ -129,12 +160,7 @@ public class EvaluationService {
         var service = ctx.getServiceTime();
 
         // Time window constraint for VRPTW and the release of transferred cargo
-        float start;
-        if (transferRoute) {
-            start = checkFullServiceWindow(ctx, arrival, release, service);
-        } else {
-            start = checkTimeWindow(q, ctx, service);
-        }
+        var start = checkTimeWindow(q, ctx, arrival, service, transferRoute, release, checkTransferWait);
 
         // Load, unload or replenish the amount on the vehicle.
         loadAmounts(ctx);
@@ -150,7 +176,7 @@ public class EvaluationService {
             var travel = ctx.getLastDrivenDistance();
             var rest = 0f;
             if (pause) {
-                rest = ctx.getModel().getVehicle().getWaitingTimeBetweenShifts();
+                rest = ctx.getVehicle().getWaitingTimeBetweenShifts();
             }
             transferEvents.add(new TransferEvent(node, arrival, start, ctx.getRouteVar()[Context.TIME], travel[0], travel[1], rest));
         }
@@ -226,7 +252,7 @@ public class EvaluationService {
         float waiting = context.getWaitingTimeAtTimeWindow(timeWindow);
 
         // Check maxWaiting penalty
-        if (waiting > model.getVehicle().getMaxWaitingTime())
+        if (waiting > context.getVehicle().getMaxWaitingTime())
             q.addPenalty(1, Quality.PENALTY_REASON_DURATION);
 
         context.setTimeToTimeWindow(timeWindow);
@@ -237,14 +263,14 @@ public class EvaluationService {
     }
 
     /** Waits for both the window and transfer release, then fits the entire operation. */
-    private float checkFullServiceWindow(Context ctx, float arrival, float release, float service) {
+    private float checkFullServiceWindow(Context ctx, float arrival, float release, float service, boolean checkWait) {
         var node = ctx.getCurrentNode();
         var start = node.findServiceStart(Math.max(arrival, release), service);
         if (!Float.isFinite(start)) {
             throw new InvalidPlan("No service window fits the operation at " + node.getExternID() + ".");
         }
         var waiting = start - arrival;
-        if (waiting > ctx.getModel().getVehicle().getMaxWaitingTime()) {
+        if (checkWait && waiting > ctx.getVehicle().getMaxWaitingTime()) {
             throw new InvalidPlan("Waiting time limit exceeded at " + node.getExternID() + ".");
         }
         ctx.getRouteVar()[Context.TIME] = start + service;
@@ -289,7 +315,7 @@ public class EvaluationService {
 
     private boolean checkDriverRestrictions(Context context) {
         // check max driving time per shift restrictions
-        if (context.getDrivingTime() >= context.getModel().getVehicle().getMaxDrivingTimePerShift()) {
+        if (context.getDrivingTime() >= context.getVehicle().getMaxDrivingTimePerShift()) {
             context.resetDrivingTime();
             return true;
         }
@@ -297,13 +323,13 @@ public class EvaluationService {
     }
 
     private void drive(Context context) {
-        float[] dist = context.getModel().getDistanceAndTime(context.getLastNode(), context.getCurrentNode());
+        float[] dist = context.getMetric().getDistanceAndTime(context.getLastNode(), context.getCurrentNode());
 
         context.drive(dist);
     }
 
     private void finishRoute(Quality q, Context context) {
-        Vehicle v = context.getModel().getVehicle();
+        Vehicle v = context.getVehicle();
 
         float capacityPenalty = context.checkCapacities();
         float stopCountPenalty = Math.max(0, context.getNbrOfStops() - v.getMaxStopCount());
@@ -315,12 +341,7 @@ public class EvaluationService {
         q.addPenalty(delayPenalty, Quality.PENALTY_REASON_DELAY);
         q.addPenalty(durationPenalty, Quality.PENALTY_REASON_DURATION);
 
-        // Add var cost (distance)
-        q.addCost(context.getLength());
-
-        // Add fix cost per route
-        if (context.getNbrOfStops() > 0)
-            q.addCost(v.getFixCost());
+        addRouteCosts(q, context, v);
 
         // Check for black listed nodes on route
         // Afterwards reset the arrays for next route
@@ -328,12 +349,32 @@ public class EvaluationService {
         q.addPenalty(penalty, Quality.PENALTY_REASON_BLACKLIST);
     }
 
+    private float checkTimeWindow(Quality quality, Context context, float arrival, float service, boolean transfer,
+                                  float release, boolean checkTransferWait) {
+        if (transfer) {
+            return checkFullServiceWindow(context, arrival, release, service, checkTransferWait);
+        }
+        return checkTimeWindow(quality, context, service);
+    }
+
+    /** Adds the distance and fixed costs, preserving the legacy distance objective for unassigned starts. */
+    private void addRouteCosts(Quality quality, Context context, Vehicle vehicle) {
+        var distanceCost = context.getLength();
+        if (context.getCurrentDepot().getVehicle() != null) {
+            distanceCost *= vehicle.getVarCost();
+        }
+        quality.addCost(distanceCost);
+        if (context.getNbrOfStops() > 0) {
+            quality.addCost(vehicle.getFixCost());
+        }
+    }
+
     private void beginRoute(Node newDepot, Node nextNode, Context context) throws XFVRPException {
         XFVRPModel model = context.getModel();
 
         context.createNewRoute(newDepot);
 
-        float earliestDepartureTime = (nextNode != null) ? nextNode.getTimeWindow(0)[0] - model.getTime(newDepot, nextNode) : 0;
+        float earliestDepartureTime = (nextNode != null) ? nextNode.getTimeWindow(0)[0] - context.getMetric().getTime(newDepot, nextNode) : 0;
 
         // If loading time at depot should be considered, service time of all
         // deliveries at the route is added to starting time at depot

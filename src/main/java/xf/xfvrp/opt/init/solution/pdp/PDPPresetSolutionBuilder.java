@@ -1,26 +1,19 @@
 package xf.xfvrp.opt.init.solution.pdp;
 
-import xf.xfvrp.base.HubType;
-import xf.xfvrp.base.LoadType;
-import xf.xfvrp.base.Node;
-import xf.xfvrp.base.SiteType;
-import xf.xfvrp.base.Util;
-import xf.xfvrp.base.XFVRPModel;
+import xf.xfvrp.base.*;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.exception.XFVRPExceptionType;
+import xf.xfvrp.base.metric.InternalMetric;
 import xf.xfvrp.opt.Solution;
 import xf.xfvrp.opt.evaluation.EvaluationService;
-import xf.xfvrp.opt.init.check.pdp.PDPCheckService;
+import xf.xfvrp.opt.init.precheck.CheckedPreset.Route;
+import xf.xfvrp.opt.init.precheck.CheckedPreset.Scope;
+import xf.xfvrp.opt.init.precheck.PresetPreCheck;
+import xf.xfvrp.opt.init.solution.FleetPresetBuilder;
+import xf.xfvrp.opt.init.solution.PresetRoutes;
 import xf.xfvrp.opt.init.solution.pdp.PDPPreset.Shipment;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /*
  * Copyright (c) 2012-2026 Holger Schneider
@@ -35,18 +28,70 @@ public final class PDPPresetSolutionBuilder {
 
     /** Reads the preset from the model and returns the first jointly feasible completion. */
     public Solution build(XFVRPModel model) {
-        var preset = PDPPreset.parse(model.getParameter().getPredefinedSolutionString(), model.getNodes());
-        if (preset.hasTransfers() && model.getNbrOfDepots() != 1) {
+        var routes = new PresetPreCheck().readRoutes(model.getParameter().getPredefinedSolutionString(), true,
+                model.getNodes(), model.getVehicles());
+        return new PDPInitialSolutionBuilder().complete(model, apply(model, PDPPreset.parse(routes, model.getNodes())));
+    }
+
+    /** Applies the preset's stops and depot assignments, leaving all omitted endpoints to the default builder. */
+    public Plan apply(XFVRPModel model, PDPPreset preset) {
+        if (preset.scope() == Scope.FLEET_PLAN && !model.hasFleet()) {
+            throw invalid("A preset with route assignments requires the full fleet model.");
+        }
+        if (!model.hasFleet() && preset.hasTransfers() && model.getNbrOfDepots() != 1) {
             throw invalid("A transfer preset requires one depot and one vehicle type.");
         }
-        var evaluator = new EvaluationService();
-        var routes = completeRoutes(model, preset, evaluator);
-        checkRouteLimits(model, routes);
-        var choices = transferChoices(model, preset, routes);
+        var routes = new ArrayList<List<Node>>();
+        for (var stops : preset.routes()) {
+            var start = stops.getFirst();
+            if (start.getSiteType() != SiteType.DEPOT) {
+                start = model.getNodes()[0];
+            }
+            var end = stops.getLast();
+            if (end.getSiteType() != SiteType.DEPOT) {
+                end = start;
+            }
+            var block = preset.blocks().get(routes.size());
+            if (block.hasAssignments()) {
+                start = model.getNodes()[0];
+                if (block.depot() != null) {
+                    start = block.depot();
+                }
+                end = start;
+            }
+            var route = new ArrayList<Node>();
+            route.add(start);
+            for (var stop : stops) {
+                if (stop.getSiteType() != SiteType.DEPOT) {
+                    route.add(stop);
+                }
+            }
+            route.add(end);
+            routes.add(route);
+        }
+
+        return new Plan(preset, routes);
+    }
+
+    /** Picks the first jointly feasible hub combination after the default builder filled in the open shipments. */
+    Solution finish(XFVRPModel model, PDPPreset preset, List<List<Node>> routes, EvaluationService evaluator) {
+        if (!model.hasFleet()) {
+            checkRouteLimits(model, routes);
+        }
+        var choices = transferChoices(model, preset, routes, preset.blocks());
         var selected = new int[choices.size()];
         String rejection;
         do {
-            var solution = materialize(model, routes, choices, selected);
+            Solution solution;
+            try {
+                solution = materialize(model, routes, preset.blocks(), choices, selected, evaluator);
+            } catch (XFVRPException e) {
+                if (choices.isEmpty() || e.getType() != XFVRPExceptionType.ILLEGAL_INPUT) {
+                    throw e;
+                }
+                rejection = e.getMessage();
+                continue;
+            }
             if (solution.hasTransfers()) {
                 var result = evaluator.evaluateTransferPlan(solution, false);
                 if (result.isFeasible()) {
@@ -77,99 +122,23 @@ public final class PDPPresetSolutionBuilder {
         }
     }
 
-    /** Adds missing endpoints in preset order and gives untouched shipments their own direct routes. */
-    private List<List<Node>> completeRoutes(XFVRPModel model, PDPPreset preset, EvaluationService evaluator) {
-        var depots = new HashMap<String, Node>();
-        for (var shipment : preset.shipments().values()) {
-            var id = shipment.pickup().getShipID();
-            depots.put(id, directDepot(model, shipment, evaluator));
-        }
-
-        var routes = new ArrayList<List<Node>>();
-        for (var stops : preset.routes()) {
-            var start = stops.getFirst();
-            if (start.getSiteType() != SiteType.DEPOT) {
-                start = model.getNodes()[0];
-            }
-            var end = stops.getLast();
-            if (end.getSiteType() != SiteType.DEPOT) {
-                end = start;
-            }
-            var route = new ArrayList<Node>();
-            route.add(start);
-            addMissingEndpoints(route, stops, preset, LoadType.DELIVERY);
-            for (var stop : stops) {
-                if (stop.getSiteType() != SiteType.DEPOT) {
-                    route.add(stop);
-                }
-            }
-            addMissingEndpoints(route, stops, preset, LoadType.PICKUP);
-            route.add(end);
-            routes.add(route);
-        }
-
-        for (var shipment : preset.shipments().values()) {
-            var from = preset.routeOf(shipment.pickup());
-            var to = preset.routeOf(shipment.delivery());
-            if (from == null && to == null) {
-                var depot = depots.get(shipment.pickup().getShipID());
-                routes.add(List.of(depot, shipment.pickup(), shipment.delivery(), depot));
-            } else if (from != null && from.equals(to)) {
-                var route = routes.get(from);
-                if (route.indexOf(shipment.pickup()) > route.indexOf(shipment.delivery())) {
-                    throw invalid("Delivery precedes pickup for shipment " + shipment.pickup().getShipID() + ".");
-                }
-            }
-        }
-        return routes;
-    }
-
-    private void addMissingEndpoints(List<Node> route, List<Node> stops, PDPPreset preset, LoadType given) {
-        for (var stop : stops) {
-            if (stop.getSiteType() != SiteType.CUSTOMER || stop.getLoadType() != given) {
-                continue;
-            }
-            var shipment = preset.shipments().get(stop.getShipID());
-            var other = shipment.pickup();
-            if (given == LoadType.PICKUP) {
-                other = shipment.delivery();
-            }
-            if (preset.routeOf(other) == null) {
-                route.add(other);
-            }
-        }
-    }
-
-    /** Checks the trivial transport independently of any preset split or hub choice. */
-    private Node directDepot(XFVRPModel model, Shipment shipment, EvaluationService evaluator) {
-        var pickup = shipment.pickup();
-        var delivery = shipment.delivery();
-        var check = new PDPCheckService();
-        for (int i = 0; i < model.getNbrOfDepots(); i++) {
-            var depot = model.getNodes()[i];
-            if (check.checkDirect(model, depot, pickup, delivery, evaluator)) {
-                return depot;
-            }
-        }
-        throw invalid("Shipment " + pickup.getShipID() + " cannot be transported directly.");
-    }
-
     /** Lists hub choices in pickup order for split shipments without fixed operations. */
-    private List<List<Choice>> transferChoices(XFVRPModel model, PDPPreset preset, List<List<Node>> routes) {
+    private List<List<Choice>> transferChoices(XFVRPModel model, PDPPreset preset, List<List<Node>> routes, List<Route> blocks) {
         var split = preset.shipments().values().stream().filter(preset::needsHubChoice)
                 .sorted(Comparator.comparingInt((Shipment s) -> preset.routeOf(s.pickup()))
                         .thenComparingInt(s -> routes.get(preset.routeOf(s.pickup())).indexOf(s.pickup()))).toList();
-        return split.stream().map(shipment -> choicesFor(model, preset, routes, shipment)).toList();
+        return split.stream().map(shipment -> choicesFor(model, preset, routes, shipment, blocks)).toList();
     }
 
-    private List<Choice> choicesFor(XFVRPModel model, PDPPreset preset, List<List<Node>> routes, Shipment shipment) {
+    private List<Choice> choicesFor(XFVRPModel model, PDPPreset preset, List<List<Node>> routes, Shipment shipment,
+                                    List<Route> blocks) {
         var from = preset.routeOf(shipment.pickup());
         var to = preset.routeOf(shipment.delivery());
         var pickup = routes.get(from).indexOf(shipment.pickup());
         var delivery = routes.get(to).indexOf(shipment.delivery());
         var sender = markers(routes.get(from), pickup + 1, routes.get(from).size() - 1);
         var receiver = markers(routes.get(to), 1, delivery);
-        var hubs = rankHubs(model, shipment, sender, receiver);
+        var hubs = rankHubs(model.getNodes(), metric(model, blocks.get(from)), metric(model, blocks.get(to)), shipment, sender, receiver);
         if (hubs.isEmpty()) {
             throw invalid("No transshipment hub is available for shipment " + shipment.pickup().getShipID() + ".");
         }
@@ -184,6 +153,13 @@ public final class PDPPresetSolutionBuilder {
             choices.add(new Choice(unload, load));
         }
         return choices;
+    }
+
+    private InternalMetric metric(XFVRPModel model, Route route) {
+        if (route.vehicle() != null) {
+            return model.getMetric(route.vehicle());
+        }
+        return model.getMetric(model.getVehicle());
     }
 
     /** Records bare hub markers and their first usable position on the shipment's side of the route. */
@@ -203,7 +179,8 @@ public final class PDPPresetSolutionBuilder {
     }
 
     /** Keeps the chosen preset priority group; free hub selection is only for routes without markers. */
-    private List<Node> rankHubs(XFVRPModel model, Shipment shipment, Markers sender, Markers receiver) {
+    private List<Node> rankHubs(Node[] nodes, InternalMetric pickupMetric, InternalMetric deliveryMetric, Shipment shipment,
+                                Markers sender, Markers receiver) {
         var common = new LinkedHashSet<>(sender.hubs());
         common.retainAll(receiver.hubs());
         if (!common.isEmpty()) {
@@ -222,9 +199,9 @@ public final class PDPPresetSolutionBuilder {
         if (!receiver.hubs().isEmpty()) {
             return List.copyOf(receiver.hubs());
         }
-        return Arrays.stream(model.getNodes()).filter(node -> node.getHubType() == HubType.TRANSSHIPMENT)
-                .sorted(Comparator.comparingDouble((Node hub) -> model.getDistance(shipment.pickup(), hub)
-                        + model.getDistance(hub, shipment.delivery())).thenComparing(Node::getExternID))
+        return Arrays.stream(nodes).filter(node -> node.getHubType() == HubType.TRANSSHIPMENT)
+                .sorted(Comparator.comparingDouble((Node hub) -> pickupMetric.getDistance(shipment.pickup(), hub)
+                        + deliveryMetric.getDistance(hub, shipment.delivery())).thenComparing(Node::getExternID))
                 .toList();
     }
 
@@ -236,12 +213,25 @@ public final class PDPPresetSolutionBuilder {
     }
 
     /** Creates new route arrays without mutating the templates or previously checked candidates. */
-    private Solution materialize(XFVRPModel model, List<List<Node>> routes, List<List<Choice>> choices, int[] selected) {
+    private Solution materialize(XFVRPModel model, List<List<Node>> routes, List<Route> blocks,
+                                 List<List<Choice>> choices, int[] selected, EvaluationService evaluator) {
         var visits = new HashMap<Visit, List<Placement>>();
         for (int i = 0; i < selected.length; i++) {
             var choice = choices.get(i).get(selected[i]);
             addVisit(visits, choice.unload());
             addVisit(visits, choice.load());
+        }
+
+        if (model.hasFleet()) {
+            var drafts = new ArrayList<FleetPresetBuilder.Draft>();
+            for (int i = 0; i < routes.size(); i++) {
+                Vehicle vehicle = null;
+                if (i < blocks.size()) {
+                    vehicle = blocks.get(i).vehicle();
+                }
+                drafts.add(new FleetPresetBuilder.Draft(materializeRoute(i, routes.get(i), visits), vehicle, i >= blocks.size()));
+            }
+            return FleetPresetBuilder.assign(model, drafts, evaluator);
         }
 
         var sol = new Solution(model);
@@ -312,4 +302,7 @@ public final class PDPPresetSolutionBuilder {
     private record Placement(Visit visit, int endpoint, Node operation) {}
 
     private record Choice(Placement unload, Placement load) {}
+
+    /** Explicit route templates, still missing the endpoints and shipments omitted from the preset. */
+    public record Plan(PDPPreset preset, List<List<Node>> routes) implements PresetRoutes {}
 }

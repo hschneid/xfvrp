@@ -53,6 +53,24 @@ public class ModelBuilder {
         return model;
     }
 
+    /** Builds one metric per vehicle type using the same site indices for the entire fixed plan. */
+    public XFVRPModel buildFleet(Node[] nodes, CompartmentType[] compartments, Vehicle[] vehicles, Metric metric,
+                                 XFVRPParameter parameter, StatusManager statusManager) {
+        indexNodes(nodes);
+        var metrics = new InternalMetric[vehicles.length];
+        var optMetrics = new InternalMetric[vehicles.length];
+        for (var vehicle : vehicles) {
+            statusManager.fireMessage(StatusCode.RUNNING, "Initialisation of metric for vehicle " + vehicle.getName());
+            var idx = vehicle.getIdx();
+            metrics[idx] = buildInternalMetric(nodes, vehicle, metric, parameter);
+            optMetrics[idx] = buildOptimizationMetric(nodes, vehicle, metrics[idx]);
+        }
+        statusManager.fireMessage(StatusCode.RUNNING, "Nbr of nodes : " + nodes.length);
+        var model = XFVRPModel.forFleet(nodes, compartments, vehicles, metrics, optMetrics, parameter);
+        countNbrOfNodesInBlocks(nodes, model);
+        return model;
+    }
+
     private void countNbrOfNodesInBlocks(Node[] nodes, XFVRPModel model) {
         int[] nbrOfNodesInBlocks = model.getBlockPresetCountList();
         for (int i = nodes.length - 1; i >= 0; i--)

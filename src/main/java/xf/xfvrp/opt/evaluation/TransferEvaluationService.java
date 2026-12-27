@@ -1,6 +1,7 @@
 package xf.xfvrp.opt.evaluation;
 
 import xf.xfvrp.base.*;
+import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.quality.RouteQuality;
 import xf.xfvrp.opt.Solution;
 import xf.xfvrp.opt.evaluation.TransferEvaluationPlan.TransferEvent;
@@ -58,18 +59,22 @@ public final class TransferEvaluationService {
             if (nodes == null || nodes.length == 0) {
                 continue;
             }
-            checkRouteShape(nodes);
-            if (Arrays.stream(nodes).noneMatch(Node::isServiceStop)) {
+            var feasibility = checkRouteShape(nodes);
+            if (!feasibility.hasServiceStops()) {
                 continue;
             }
 
-            var ctx = contexts.build(model);
+            var ctx = contexts.buildForRoute(model, nodes[0]);
             if (blocks == null) {
                 blocks = ctx.getBlockPresetArr();
             } else {
                 ctx.setBlockPresetArr(blocks);
             }
-            var route = new Route(i, nodes, ctx, solution.hasTransfers(i), captureTimes);
+            var hasTransfer = feasibility.hasTransfer();
+            if (hasTransfer) {
+                checkTransferRouteStops(nodes);
+            }
+            var route = new Route(i, ActiveNodeAnalyzer.getActiveNodes(nodes), ctx, hasTransfer, captureTimes);
             indexOperations(route, orders, compartments, transfers);
             routes.add(route);
         }
@@ -79,10 +84,27 @@ public final class TransferEvaluationService {
         return routes;
     }
 
-    private static void checkRouteShape(Node[] nodes) {
-        if (nodes.length < 2 || Arrays.stream(nodes).anyMatch(Objects::isNull)
-                || nodes[0].getSiteType() != SiteType.DEPOT || nodes[nodes.length - 1].getSiteType() != SiteType.DEPOT) {
+    private static FeasibilityReport checkRouteShape(Node[] nodes) {
+        if (nodes.length < 2) {
             throw new InvalidPlan("A route must start and end at a depot.");
+        }
+        try {
+            return FeasibilityAnalzer.checkFeasibility(nodes);
+        } catch (XFVRPException e) {
+            throw new InvalidPlan("A route must start and end at a depot.");
+        }
+    }
+
+    /** Rejects invalid stops on the original transfer route before activity filtering can remove them. */
+    static void checkTransferRouteStops(Node[] route) {
+        for (int i = 1; i < route.length - 1; i++) {
+            var node = route[i];
+            if (node.isReplenishHub()) {
+                throw new InvalidPlan("Replenishment with transfers or PDP cargo on board is not supported.");
+            }
+            if (node.getSiteType() == SiteType.DEPOT) {
+                throw new InvalidPlan("A transfer plan cannot carry a shipment through a depot stop.");
+            }
         }
     }
 
@@ -335,11 +357,7 @@ public final class TransferEvaluationService {
         Route(int idx, Node[] nodes, Context ctx, boolean hasTransfer, boolean captureTimes) {
             this.idx = idx;
             this.hasTransfer = hasTransfer;
-            if (hasTransfer) {
-                this.nodes = nodes;
-            } else {
-                this.nodes = ActiveNodeAnalyzer.getActiveNodes(nodes);
-            }
+            this.nodes = nodes;
             this.ctx = ctx;
             ctx.getRouteVar()[Context.ROUTE_IDX] = idx - 1;
             quality = new RouteQuality(idx, null);

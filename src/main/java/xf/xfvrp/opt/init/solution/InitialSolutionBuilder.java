@@ -1,12 +1,9 @@
 package xf.xfvrp.opt.init.solution;
 
 import xf.xfvrp.base.XFVRPModel;
-import xf.xfvrp.base.XFVRPParameter;
-import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.monitor.StatusManager;
 import xf.xfvrp.opt.Solution;
-import xf.xfvrp.opt.init.solution.pdp.PDPInitialSolutionBuilder;
-import xf.xfvrp.opt.init.solution.vrp.VRPInitialSolutionBuilder;
+import xf.xfvrp.opt.init.precheck.CheckedPreset;
 
 /**
  * Copyright (c) 2012-2026 Holger Schneider
@@ -25,10 +22,9 @@ import xf.xfvrp.opt.init.solution.vrp.VRPInitialSolutionBuilder;
  */
 public class InitialSolutionBuilder {
 
-    public Solution build(XFVRPModel model, XFVRPParameter parameter, StatusManager statusManager) throws XFVRPException {
-        if (parameter.isWithPDP())
-            return new PDPInitialSolutionBuilder().build(model);
-
-        return new VRPInitialSolutionBuilder().build(model.getCustomerNodes(), model, statusManager);
+    /** Builds the initial solution using the preset checked before model construction, if present. */
+    public Solution build(XFVRPModel model, StatusManager status, CheckedPreset preset) {
+        var routes = new PresetBuilder().build(model, status, preset);
+        return new DefaultSolutionBuilder().build(model, status, routes);
     }
 }

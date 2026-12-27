@@ -2,7 +2,6 @@ package instances
 
 import groovy.transform.CompileStatic
 import spock.lang.Ignore
-import spock.lang.IgnoreIf
 import spock.lang.Specification
 import xf.xfvrp.XFVRP
 import xf.xfvrp.base.Node
@@ -23,7 +22,6 @@ import xf.xfvrp.opt.improve.routebased.move.XFPDPSingleMove
 import xf.xfvrp.opt.init.ModelBuilder
 import xf.xfvrp.opt.init.precheck.PreCheckService
 import xf.xfvrp.opt.init.solution.InitialSolutionBuilder
-import xf.xfvrp.report.build.ReportBuilder
 
 import java.nio.file.Path
 
@@ -43,15 +41,15 @@ class PDPTWBerILSProbe extends Specification {
 
     def "ber-n100-7 reference seed is feasible and costs 1935 on seven routes"() {
         given:
-        def seed = referenceSeed(buildModel(new StatusManager()))
+        def vrp = PDPTW.build(INSTANCE, TARGET_ROUTES)
+        vrp.clearOptTypes()
+        vrp.parameters.setPredefinedSolutionString('{' + REFERENCE.collect { '(' + it.replace(' ', ',') + ')' }.join(',') + '}')
 
         when:
-        def quality = new EvaluationService().check(seed)
-        def report = new ReportBuilder().getReport(seed)
+        vrp.executeRoutePlanning()
+        def report = vrp.report
 
         then:
-        quality.cost == 1935
-        quality.penalty == 0
         report.summary.cost == 1935
         report.summary.nbrOfUsedVehicles == TARGET_ROUTES
         report.errors.statistics.isEmpty()
@@ -93,7 +91,7 @@ class PDPTWBerILSProbe extends Specification {
         def model = buildModel(status)
         model.parameter.setNbrOfILSLoops(100)
         status.setStartTime()
-        def cold = new InitialSolutionBuilder().build(model, model.parameter, status)
+        def cold = new InitialSolutionBuilder().build(model, status, null)
         cold = new XFPDPFirstBestInsert().execute(cold, model, status)
         cold = new XFPDPSingleMove().execute(cold, model, status)
         def reference = referenceSeed(model)
