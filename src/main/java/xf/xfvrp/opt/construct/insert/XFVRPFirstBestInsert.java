@@ -115,7 +115,7 @@ public class XFVRPFirstBestInsert extends XFVRPOptBase {
             Node[] oldRoute = insertCustomer(solution, customer, routeIdx, (int) val[2]);
 
             // Evaluate new solution
-            Quality qq = check(solution, routeIdx, routeIdx);
+            Quality qq = check(solution, routeIdx);
             if (qq.getPenalty() == 0) {
                 solution.fixateQualities();
                 return true;

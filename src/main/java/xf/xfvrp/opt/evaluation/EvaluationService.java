@@ -7,6 +7,7 @@ import xf.xfvrp.base.quality.RouteQuality;
 import xf.xfvrp.opt.Solution;
 import xf.xfvrp.opt.evaluation.TransferEvaluationPlan.TransferEvent;
 
+import java.util.BitSet;
 import java.util.List;
 
 import static xf.xfvrp.opt.evaluation.TransferEvaluationService.InvalidPlan;
@@ -51,26 +52,62 @@ public class EvaluationService {
         return TransferEvaluationService.evaluate(solution, this, contextBuilder, captureTime);
     }
 
+    /** Checks one independent route without allocating an index array. */
+    public Quality check(Solution solution, int routeIdx) throws XFVRPException {
+        assertIndependentRoutes(solution);
+        checkChangedRoute(routeIdx, solution, contextBuilder.build(solution.getModel()));
+        return new Quality(solution.getQuality());
+    }
+
     /**
-     * Checks if routes are valid and returns the quality.
-     * <p>
-     * Only the changed routes are checked when they are independent. Each uses its assigned vehicle type.
+     * Checks the listed independent routes and returns the updated solution quality.
+     * Each route is checked and saved for undo once, using its assigned vehicle type.
      * Partial evaluation does not apply to transfers because waiting and storage depend on other routes.
      */
-    public Quality check(Solution solution, int routeIdxA, int routeIdxB) throws XFVRPException {
-        if (solution.hasTransfers()) {
-            throw new UnsupportedOperationException("Transfer plans require full evaluation.");
+    public Quality check(Solution solution, int... routeIndices) throws XFVRPException {
+        assertIndependentRoutes(solution);
+        if (routeIndices.length == 0) {
+            return new Quality(solution.getQuality());
         }
-        Context context = contextBuilder.build(solution.getModel());
 
-        solution.invalidateRouteQuality(routeIdxA);
-        checkAndUpdateRoutes(routeIdxA, solution, context);
-        if (routeIdxA != routeIdxB) {
-            solution.invalidateRouteQuality(routeIdxB);
-            checkAndUpdateRoutes(routeIdxB, solution, context);
+        routeIndices = removeDuplicates(routeIndices);
+        var context = contextBuilder.build(solution.getModel());
+        for (int i = 0; i < routeIndices.length; i++) {
+            var route = routeIndices[i];
+            checkChangedRoute(route, solution, context);
         }
 
         return new Quality(solution.getQuality());
+    }
+
+    private static int[] removeDuplicates(int[] routeIndices) {
+        BitSet set = new BitSet();
+        for (int i = 0; i < routeIndices.length; i++) {
+            set.set(routeIndices[i]);
+        }
+        routeIndices = set.stream().toArray();
+        return routeIndices;
+    }
+
+    private static void assertIndependentRoutes(Solution solution) {
+        if (solution.hasTransfers()) {
+            throw new UnsupportedOperationException("Transfer plans require full evaluation.");
+        }
+    }
+
+    /** Ascending slot lists bypass this check; small unordered moves do not need a set. */
+    private static boolean alreadyListed(int[] indices, int pos) {
+        for (int i = 0; i < pos; i++) {
+            if (indices[i] == indices[pos]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void checkChangedRoute(int routeIdx, Solution solution, Context context) {
+        solution.invalidateRouteQuality(routeIdx);
+        checkAndUpdateRoutes(routeIdx, solution, context);
     }
 
     private void checkRoutes(Solution solution, Context context) throws XFVRPException {

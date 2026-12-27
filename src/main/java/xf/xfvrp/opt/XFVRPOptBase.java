@@ -55,11 +55,14 @@ public abstract class XFVRPOptBase extends XFVRPBase<XFVRPModel> {
         return evaluationService.check(solution);
     }
 
-    /**
-     * Processes a check evaluation for two routes.
-     */
-    public Quality check(Solution solution, int routeIdxA, int routeIdxB) throws XFVRPException {
-        return evaluationService.check(solution, routeIdxA, routeIdxB);
+    /** Evaluates one changed independent route. */
+    public Quality check(Solution solution, int routeIdx) throws XFVRPException {
+        return evaluationService.check(solution, routeIdx);
+    }
+
+    /** Evaluates the listed changed independent routes. */
+    public Quality check(Solution solution, int... routeIndices) throws XFVRPException {
+        return evaluationService.check(solution, routeIndices);
     }
 
     public Random getRandom() {

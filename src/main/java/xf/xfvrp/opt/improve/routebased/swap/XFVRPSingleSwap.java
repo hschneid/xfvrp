@@ -1,8 +1,8 @@
 package xf.xfvrp.opt.improve.routebased.swap;
 
-import xf.xfvrp.base.Node;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.improve.routebased.ChangedRoutes;
 import xf.xfvrp.opt.improve.routebased.RouteSearchContext;
 import xf.xfvrp.opt.improve.routebased.XFVRPOptImpBase;
 
@@ -34,10 +34,10 @@ public class XFVRPSingleSwap extends XFVRPOptImpBase {
     }
 
     @Override
-    protected Queue<float[]> search(Solution solution) {
-        evaluateDirtyPairs(solution);
+    protected Queue<float[]> search(RouteSearchContext context) {
+        evaluateDirtyPairs(context);
         PriorityQueue<float[]> queue = new PriorityQueue<>((o1, o2) -> Float.compare(o2[0], o1[0]));
-        int nbrOfRoutes = solution.getRoutes().length;
+        int nbrOfRoutes = context.getRoutes().length;
         for (int a = 0; a < nbrOfRoutes; a++) {
             for (int b = a; b < nbrOfRoutes; b++) {
                 collectPairMoves(a, b, queue);
@@ -47,7 +47,7 @@ public class XFVRPSingleSwap extends XFVRPOptImpBase {
     }
 
     @Override
-    protected Node[][] change(Solution solution, float[] changeParameter) throws XFVRPException {
+    protected ChangedRoutes change(Solution solution, float[] changeParameter) throws XFVRPException {
         return XFVRPSwapUtil.change(solution, changeParameter);
     }
 }

@@ -436,8 +436,9 @@ class XFPDPRandomChangeServiceSpec extends Specification {
 		service.chooseDstPickup(choice, sol)
 		service.chooseDstDelivery(choice, sol)
 
-		def oldRoutes = XFPDPMoveUtil.change(sol, choice.toArray())
-		service.reverseChange(sol, choice.toArray(), oldRoutes)
+		def change = XFPDPMoveUtil.change(sol, choice.toArray())
+		change.reverseChange(sol)
+		sol.resetQualities()
 
 		def gt = sol.routes[0]
 

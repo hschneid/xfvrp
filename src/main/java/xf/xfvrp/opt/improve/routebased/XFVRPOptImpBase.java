@@ -1,6 +1,5 @@
 package xf.xfvrp.opt.improve.routebased;
 
-import xf.xfvrp.base.Node;
 import xf.xfvrp.base.NormalizeSolutionService;
 import xf.xfvrp.base.Quality;
 import xf.xfvrp.base.exception.XFVRPException;
@@ -55,14 +54,14 @@ public abstract class XFVRPOptImpBase extends XFVRPOptBase {
      */
     protected abstract void searchRoutePair(RouteSearchContext context, Queue<float[]> queue, int routeIdxA, int routeIdxB);
 
-    protected abstract Node[][] change(Solution solution, float[] changeParameter) throws XFVRPException;
+    /** Applies a move and reports the original routes at the affected slots. */
+    protected abstract ChangedRoutes change(Solution solution, float[] changeParameter) throws XFVRPException;
 
     /**
      * Evaluates all dirty route pairs and stores their moves in the cache.
      * Clean pairs are skipped - their cached moves remain valid.
      */
-    protected void evaluateDirtyPairs(Solution solution) {
-        RouteSearchContext context = new RouteSearchContext(solution);
+    protected void evaluateDirtyPairs(RouteSearchContext context) {
         int nbrOfRoutes = context.getRoutes().length;
         for (int a = 0; a < nbrOfRoutes; a++) {
             for (int b = a; b < nbrOfRoutes; b++) {
@@ -141,7 +140,7 @@ public abstract class XFVRPOptImpBase extends XFVRPOptBase {
      * order matching their original SearchUtil.search() for consistent
      * tie-breaking behavior.
      */
-    protected abstract Queue<float[]> search(Solution solution);
+    protected abstract Queue<float[]> search(RouteSearchContext context);
 
     /** Improves routes with stable slot indices during the search and compacts the returned result. */
     @Override
@@ -185,24 +184,27 @@ public abstract class XFVRPOptImpBase extends XFVRPOptBase {
     protected Quality improve(final Solution solution, Quality bestResult) throws XFVRPException {
         check(solution);
 
-        Queue<float[]> improvingSteps = search(solution);
+        Queue<float[]> improvingSteps = search(new RouteSearchContext(solution));
 
         // Find first valid improving change
         while (!improvingSteps.isEmpty()) {
             float[] val = improvingSteps.remove();
 
-            Node[][] oldRoutes = change(solution, val);
-
-            Quality result = check(solution, (int) val[1], (int) val[2]);
+            var change = change(solution, val);
+            var slots = change.routeIndices();
+            if (slots.length == 0) {
+                continue;
+            }
+            Quality result = check(solution, slots);
             if (isImprovement(result, bestResult, (int) val[7])) {
                 solution.fixateQualities();
 
-                searchCache.invalidateRoutes((int) val[1], (int) val[2]);
+                searchCache.invalidateRoutes(slots);
 
                 return result;
             }
 
-            reverseChange(solution, val, oldRoutes);
+            change.reverseChange(solution);
         }
 
         return null;
@@ -240,13 +242,5 @@ public abstract class XFVRPOptImpBase extends XFVRPOptBase {
                 (currentResult.getFitness() < bestResult.getFitness() ||
                         overhangFlag == XFVRPMoveUtil.IS_OVERHANG);
     }
-
-    private void reverseChange(Solution solution, float[] val, Node[][] oldRoutes) {
-        solution.setRoute((int) val[1], oldRoutes[0]);
-        if (oldRoutes.length > 1)
-            solution.setRoute((int) val[2], oldRoutes[1]);
-        solution.resetQualities();
-    }
-
 
 }

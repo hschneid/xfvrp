@@ -1,18 +1,14 @@
 package xf.xfvrp.opt.improve
 
 import spock.lang.Specification
-import xf.xfvrp.base.HubType
-import xf.xfvrp.base.LoadType
-import xf.xfvrp.base.Node
-import xf.xfvrp.base.NormalizeSolutionService
-import xf.xfvrp.base.Util
-import xf.xfvrp.base.XFVRPModel
-import xf.xfvrp.base.XFVRPParameter
+import xf.xfvrp.base.*
 import xf.xfvrp.base.fleximport.FlexiImporter
 import xf.xfvrp.base.metric.EucledianMetric
 import xf.xfvrp.base.monitor.StatusManager
 import xf.xfvrp.opt.Solution
 import xf.xfvrp.opt.evaluation.EvaluationService
+import xf.xfvrp.opt.improve.routebased.RouteSearchContext
+import xf.xfvrp.opt.improve.routebased.move.XFPDPMoveSearchUtil
 import xf.xfvrp.opt.improve.routebased.move.XFPDPMoveUtil
 import xf.xfvrp.opt.init.ModelBuilder
 
@@ -32,12 +28,12 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         def untouchedId = solution.routeIds[4]
 
         when:
-        Node[][] oldRoutes = XFPDPMoveUtil.fullShipmentMove(solution,
+        def change = XFPDPMoveUtil.fullShipmentMove(solution,
                 [0, 3, 3, 1, 1, 3, -99, Float.NaN, Float.POSITIVE_INFINITY] as float[], work)
 
         then:
-        changedSlots(oldRoutes) == [0, 1, 2, 3]
-        oldRoutes.toList().withIndex().every { route, i -> route.is(old[i]) }
+        change.routeIndices().toList() == [0, 1, 2, 3]
+        change.oldRoutes().toList().withIndex().every { route, i -> route.is(old[i]) }
         solution.routes.collect { it*.externID } == [
                 ['D', 'D'], ['D', 'D'], ['D', 'D'], ['D', '+A', '+B', '-B', '-A', 'D'], ['D', '+C', '-C', 'D']
         ]
@@ -54,7 +50,7 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         evaluated.cost != before.cost
 
         when:
-        oldRoutes.toList().withIndex().each { route, i -> solution.setRoute(work.getChangedRouteIndex(i), route) }
+        change.reverseChange(solution)
 
         then:
         solution.routes.toList().withIndex().every { route, i -> route.is(old[i]) }
@@ -78,13 +74,13 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         assert old[6]*.externID == ['D', 'D']
 
         when:
-        def oldRoutes = XFPDPMoveUtil.fullShipmentMove(solution, [0, 0, 6, 1, 1, 1, 2, 1, hub.idx] as float[], work)
+        def change = XFPDPMoveUtil.fullShipmentMove(solution, [0, 0, 6, 1, 1, 1, 2, 1, hub.idx] as float[], work)
         def unload = solution.routes[0][2]
         def load = solution.routes[6][1]
 
         then:
-        changedSlots(oldRoutes) == [0, 1, 2, 6]
-        oldRoutes.toList().withIndex().every { route, i -> route.is(old[work.getChangedRouteIndex(i)]) }
+        change.routeIndices().toList() == [0, 1, 2, 6]
+        change.oldRoutes().toList().withIndex().every { route, i -> route.is(old[change.routeIndices()[i]]) }
         solution.routes[0]*.externID == ['D', '+A', 'HA', 'D']
         solution.routes[0][1].is(old[0][1])
         solution.routes[1]*.externID == ['D', 'D']
@@ -116,10 +112,10 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         def start = solution.routes[2][0]
 
         when:
-        def oldRoutes = XFPDPMoveUtil.fullShipmentMove(solution, [0, 1, 2, 1, 2, 1, 3, 1, nodes.HB.idx] as float[], work)
+        def change = XFPDPMoveUtil.fullShipmentMove(solution, [0, 1, 2, 1, 2, 1, 3, 1, nodes.HB.idx] as float[], work)
 
         then:
-        changedSlots(oldRoutes) == [0, 1, 2]
+        change.routeIndices().toList() == [0, 1, 2]
         solution.routes.collect { it*.externID } == [
                 ['D', 'D'], ['D', '+B', '+A', '-B', 'HB', 'D'], ['D', 'HB', '-A', 'D']
         ]
@@ -138,11 +134,11 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         def old = solution.routes[0]
 
         when:
-        def oldRoutes = XFPDPMoveUtil.fullShipmentMove(solution, [0, 0, 0, 3, 1, 5, 0, 0, 0] as float[], work)
+        def change = XFPDPMoveUtil.fullShipmentMove(solution, [0, 0, 0, 3, 1, 5, 0, 0, 0] as float[], work)
 
         then:
-        changedSlots(oldRoutes) == [0]
-        oldRoutes[0].is(old)
+        change.routeIndices().toList() == [0]
+        change.oldRoutes()[0].is(old)
         solution.routes[0]*.externID == ['D', '+A', '+B', '-B', '-A', 'D']
 
         when:
@@ -151,7 +147,8 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         def noop = XFPDPMoveUtil.fullShipmentMove(solution, [0, 0, 0, 1, 1, 4, 0, 0, 0] as float[], work)
 
         then:
-        noop.length == 0
+        noop.routeIndices().length == 0
+        noop.oldRoutes().length == 0
         solution.routes[0].is(reordered)
         solution.routeIds[0] == routeId
     }
@@ -167,11 +164,11 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         NormalizeSolutionService.normalizeRoute(solution)
         def old = solution.routes.clone()
         when:
-        def oldRoutes = XFPDPMoveUtil.fullShipmentMove(solution, [0, 6, 6, 1, 1, 3, 0, 0, 0] as float[], work)
+        def change = XFPDPMoveUtil.fullShipmentMove(solution, [0, 6, 6, 1, 1, 3, 0, 0, 0] as float[], work)
 
         then:
-        changedSlots(oldRoutes) == (0..6).toList()
-        oldRoutes.toList().withIndex().every { route, i -> route.is(old[i]) }
+        change.routeIndices().toList() == (0..6).toList()
+        change.oldRoutes().toList().withIndex().every { route, i -> route.is(old[i]) }
         solution.routes[0..5].every { it*.externID == ['D', 'D'] }
         solution.routes[6]*.externID == ['D', '+A', '+B', '-B', '-A', 'D']
 
@@ -184,20 +181,14 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         solution.routes[6].is(before)
 
         when:
-        work.getChangedRouteIndex(0)
-
-        then:
-        thrown(IndexOutOfBoundsException)
-
-        when:
         def next = XFPDPMoveUtil.partialShipmentMove(solution, [6, 6, 4, 2, 0, 0, 0] as float[], work)
 
         then:
-        changedSlots(next) == [6]
-        next[0].is(before)
+        next.routeIndices().toList() == [6]
+        next.oldRoutes()[0].is(before)
         solution.routes[6]*.externID == ['D', '+A', '-A', '+B', '-B', 'D']
-        oldRoutes.length == 7
-        oldRoutes.toList().withIndex().every { route, i -> route.is(old[i]) }
+        change.routeIndices().toList() == (0..6).toList()
+        change.oldRoutes().toList().withIndex().every { route, i -> route.is(old[i]) }
     }
 
     def "Rejects #reason before replacing any route"() {
@@ -264,12 +255,12 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         def oldOperation = old[slot].find { it.transferId != null }
 
         when:
-        def oldRoutes = XFPDPMoveUtil.partialShipmentMove(solution,
+        def change = XFPDPMoveUtil.partialShipmentMove(solution,
                 [slot, slot, srcPos, dstPos, -99, Float.NaN, Float.POSITIVE_INFINITY] as float[], work)
 
         then:
-        changedSlots(oldRoutes) == [slot]
-        oldRoutes[0].is(old[slot])
+        change.routeIndices().toList() == [slot]
+        change.oldRoutes()[0].is(old[slot])
         solution.routes[slot]*.externID == expected
         solution.routes[slot].find { it.transferId != null }.is(oldOperation)
         (0..2).findAll { it != slot }.every { solution.routes[it].is(old[it]) }
@@ -282,7 +273,7 @@ class XFPDPTransshipmentMoveSpec extends Specification {
                 [slot, slot, endpointPos, endpointPos + 1, 0, 0, 0] as float[], work)
 
         then:
-        unchanged.length == 0
+        unchanged.routeIndices().length == 0
         solution.routes[slot].is(reordered)
 
         where:
@@ -302,15 +293,15 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         def retained = old[slot].find { it.transferId != null }
 
         when:
-        def oldRoutes = XFPDPMoveUtil.partialShipmentMove(solution,
+        def change = XFPDPMoveUtil.partialShipmentMove(solution,
                 [slot, 3, srcPos, dstPos, newHubPos, oldHubPos, hub.idx] as float[], work)
         def newHandoff = solution.routes[3].find { it.transferId != null }
         def paired = solution.routes[slot].find { it.transferId == newHandoff.transferId }
 
         then:
-        changedSlots(oldRoutes) == [slot, 3]
-        oldRoutes[0].is(old[slot])
-        oldRoutes[1].is(old[3])
+        change.routeIndices().toList() == [slot, 3]
+        change.oldRoutes()[0].is(old[slot])
+        change.oldRoutes()[1].is(old[3])
         solution.routes[slot]*.externID == expectedSource
         solution.routes[3]*.externID == expectedTarget
         newHandoff.transferId != reserved
@@ -338,10 +329,10 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         def start = solution.routes[1][0]
 
         when:
-        def oldRoutes = XFPDPMoveUtil.partialShipmentMove(solution, [0, 1, 2, 1, 1, 2, nodes.HA.idx] as float[], work)
+        def change = XFPDPMoveUtil.partialShipmentMove(solution, [0, 1, 2, 1, 1, 2, nodes.HA.idx] as float[], work)
 
         then:
-        changedSlots(oldRoutes) == [0, 1]
+        change.routeIndices().toList() == [0, 1]
         solution.routes.collect { it*.externID } == [['D', '+A', 'HA', 'D'], ['D', 'HA', '-A', 'D']]
         solution.routes[1][0].is(start)
         solution.routes[0][2].transferId == solution.routes[1][1].transferId
@@ -359,12 +350,12 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         def old = solution.routes.clone()
 
         when:
-        def oldRoutes = XFPDPMoveUtil.partialShipmentMove(solution,
+        def change = XFPDPMoveUtil.partialShipmentMove(solution,
                 [slot, 1, srcPos, dstPos, -99, Float.NaN, Float.POSITIVE_INFINITY] as float[], work)
 
         then:
-        changedSlots(oldRoutes) == slots
-        oldRoutes.toList().withIndex().every { route, i -> route.is(old[slots[i]]) }
+        change.routeIndices().toList() == slots
+        change.oldRoutes().toList().withIndex().every { route, i -> route.is(old[slots[i]]) }
         solution.routes[1]*.externID == target
         solution.routes[1].find { it.transferId == key }.is(old[1].find { it.transferId == key })
         solution.routes[slot]*.externID == ['D', 'D']
@@ -386,11 +377,11 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         def old = solution.routes.clone()
 
         when:
-        def oldRoutes = XFPDPMoveUtil.partialShipmentMove(solution,
+        def change = XFPDPMoveUtil.partialShipmentMove(solution,
                 [source, target, srcPos, 2, Float.NaN, -99, 0] as float[], work)
 
         then:
-        changedSlots(oldRoutes) == [0, 1, 2]
+        change.routeIndices().toList() == [0, 1, 2]
         solution.routes[target]*.externID == ['D', '+A', '-A', 'D']
         solution.routes[source]*.externID == ['D', 'D']
         solution.routes[1]*.externID == ['D', 'D']
@@ -400,7 +391,7 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         new EvaluationService().check(solution).penalty == 0
 
         when:
-        oldRoutes.toList().withIndex().each { route, i -> solution.setRoute(work.getChangedRouteIndex(i), route) }
+        change.reverseChange(solution)
 
         then:
         solution.routes.toList().withIndex().every { route, i -> route.is(old[i]) }
@@ -443,8 +434,34 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         [0, 5, 1, 1, 2, 1]       | 'interior depot or replenish stop'
     }
 
-    private List<Integer> changedSlots(Node[][] oldRoutes) {
-        oldRoutes.toList().withIndex().collect { route, i -> work.getChangedRouteIndex(i) }
+    def "Pairs a shipment across route slots without proposing a legacy pair move"() {
+        given:
+        def model = buildModel()
+        def nodes = nodesById(model)
+        def context = new RouteSearchContext(plan(model, mainline(nodes)))
+        def shipment = nodes['+A'].shipmentIdx
+        def candidates = new ArrayDeque<float[]>()
+
+        when:
+        XFPDPMoveSearchUtil.searchDirectedRoutePair(context, candidates, 0, 2)
+
+        then:
+        context.getDeliveryRouteIndex(shipment) == 2
+        context.getDeliveryPosition(shipment) == 2
+        candidates.isEmpty()
+    }
+
+    def "Rejects partial evaluation of a transfer plan even when all of its slots are listed"() {
+        given:
+        def model = buildModel()
+        def solution = plan(model, mainline(nodesById(model)))
+
+        when:
+        new EvaluationService().check(solution, 0, 1, 2)
+
+        then:
+        def error = thrown(UnsupportedOperationException)
+        error.message == 'Transfer plans require full evaluation.'
     }
 
     private static XFVRPModel buildModel(Map options = [:]) {

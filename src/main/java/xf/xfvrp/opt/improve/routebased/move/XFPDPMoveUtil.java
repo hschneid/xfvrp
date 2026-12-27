@@ -1,16 +1,12 @@
 package xf.xfvrp.opt.improve.routebased.move;
 
-import xf.xfvrp.base.HubType;
-import xf.xfvrp.base.LoadType;
-import xf.xfvrp.base.Node;
-import xf.xfvrp.base.SiteType;
-import xf.xfvrp.base.XFVRPModel;
+import xf.xfvrp.base.*;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.exception.XFVRPExceptionType;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.improve.routebased.ChangedRoutes;
 
 import java.util.Arrays;
-import java.util.Objects;
 
 /**
  * Copyright (c) 2012-2026 Holger Schneider
@@ -21,9 +17,7 @@ import java.util.Objects;
  **/
 public class XFPDPMoveUtil {
 
-    private static final Node[][] NO_CHANGES = new Node[0][];
-
-    public static Node[][] change(Solution solution, float[] val) throws XFVRPException {
+    public static ChangedRoutes change(Solution solution, float[] val) throws XFVRPException {
         int srcRouteIdx = (int) val[1];
         int dstRouteIdx = (int) val[2];
         int srcPickPos = (int) val[3];
@@ -51,12 +45,11 @@ public class XFPDPMoveUtil {
      * are the same route. The shipment's existing chain is assumed valid; neither evaluation
      * nor normalization is performed here.
      *
-     * @param work reusable scratch space that also maps each returned array to its route index
-     * @return the original arrays of just the changed routes, in ascending slot order, for structural undo
+     * @param work reusable scratch space for preparing the replacement arrays
+     * @return the changed slots and their original arrays, in ascending slot order, for structural undo
      * @throws IllegalArgumentException if the move refers to invalid slots, stops or gaps
      */
-    public static Node[][] fullShipmentMove(Solution solution, float[] values, ShipmentMoveWorkspace work) {
-        work.changedCount = 0;
+    public static ChangedRoutes fullShipmentMove(Solution solution, float[] values, ShipmentMoveWorkspace work) {
         try {
             readFullShipmentMove(solution, values, work);
             var key = collectShipment(solution, work);
@@ -73,12 +66,11 @@ public class XFPDPMoveUtil {
      * Gaps refer to the original routes. The hub fields are read only when adding a handoff.
      * The existing shipment chain is assumed valid; the move does not evaluate or normalize it.
      *
-     * @param work reusable scratch space that also maps each returned array to its route index
-     * @return the original arrays of just the changed routes, in ascending slot order, for structural undo
+     * @param work reusable scratch space for preparing the replacement arrays
+     * @return the changed slots and their original arrays, in ascending slot order, for structural undo
      * @throws IllegalArgumentException if the move refers to invalid slots, stops or gaps
      */
-    public static Node[][] partialShipmentMove(Solution solution, float[] values, ShipmentMoveWorkspace work) {
-        work.changedCount = 0;
+    public static ChangedRoutes partialShipmentMove(Solution solution, float[] values, ShipmentMoveWorkspace work) {
         try {
             readEndpointMove(solution, values, work);
             if (work.srcRoute == work.dstRoute) {
@@ -122,19 +114,19 @@ public class XFPDPMoveUtil {
         }
     }
 
-    private static Node[][] reorderEndpoint(Solution solution, ShipmentMoveWorkspace work) {
+    private static ChangedRoutes reorderEndpoint(Solution solution, ShipmentMoveWorkspace work) {
         var route = solution.getRoutes()[work.srcRoute];
         checkEndpointGap(route, work.dstPos, work.pairedPos, work.movesPickup);
         var replacement = replaceEndpoint(route, work.srcPos, work.dstPos, work.endpoint, work);
         if (Arrays.equals(route, replacement)) {
-            return NO_CHANGES;
+            return ChangedRoutes.empty();
         }
         work.addReplacement(work.srcRoute, replacement);
         return applyEdits(solution, 1, work);
     }
 
     /** Resolves the chain in shipment order, not the order of slots in the solution. */
-    private static Node[][] moveEndpointAcrossRoutes(Solution solution, float[] values, ShipmentMoveWorkspace work) {
+    private static ChangedRoutes moveEndpointAcrossRoutes(Solution solution, float[] values, ShipmentMoveWorkspace work) {
         var routes = solution.getRoutes();
         var otherEndpoint = routes[work.srcRoute][work.pairedPos];
         if (otherEndpoint.getTransferId() != null) {
@@ -160,7 +152,7 @@ public class XFPDPMoveUtil {
     }
 
     /** Removes only the obsolete end. The target's surviving operation keeps its node and transfer ID. */
-    private static Node[][] shortenChain(Solution solution, PDPShipmentChainService chain, int targetLeg, ShipmentMoveWorkspace work) {
+    private static ChangedRoutes shortenChain(Solution solution, PDPShipmentChainService chain, int targetLeg, ShipmentMoveWorkspace work) {
         var routes = solution.getRoutes();
         var obsolete = chain.load(targetLeg);
         var retained = chain.unload(targetLeg);
@@ -182,7 +174,7 @@ public class XFPDPMoveUtil {
     }
 
     /** Adds a boundary handoff without modifying the existing chain beyond the moved endpoint. */
-    private static Node[][] extendChain(Solution solution, float[] values, Node otherEndpoint, ShipmentMoveWorkspace work) {
+    private static ChangedRoutes extendChain(Solution solution, float[] values, Node otherEndpoint, ShipmentMoveWorkspace work) {
         var source = solution.getRoutes()[work.srcRoute];
         var target = solution.getRoutes()[work.dstRoute];
         var newRouteHubPos = index(values[4], 1, target.length, "newRouteHubPos");
@@ -539,24 +531,23 @@ public class XFPDPMoveUtil {
         return replacement;
     }
 
-    private static Node[][] applyEdits(Solution solution, int changed, ShipmentMoveWorkspace work) {
+    private static ChangedRoutes applyEdits(Solution solution, int changed, ShipmentMoveWorkspace work) {
         if (changed == 0) {
-            return NO_CHANGES;
+            return ChangedRoutes.empty();
         }
+        var indices = new int[changed];
         var oldRoutes = new Node[changed][];
         var next = 0;
         for (int i = 0; i < work.slotCount; i++) {
             var replacement = work.replacements[i];
             if (replacement != null) {
                 var slot = work.slots[2 * i];
-                // The removal ranges are no longer needed; reuse the prefix for undo slots.
-                work.slots[next] = slot;
+                indices[next] = slot;
                 oldRoutes[next++] = solution.getRoutes()[slot];
                 solution.setRoute(slot, replacement);
             }
         }
-        work.changedCount = next;
-        return oldRoutes;
+        return new ChangedRoutes(indices, oldRoutes);
     }
 
     /** Reusable scratch space for one search thread. It holds no route arrays between calls. */
@@ -570,12 +561,7 @@ public class XFPDPMoveUtil {
         private int[] slots = new int[8];
         private int[] removals = new int[8];
         private Node[][] replacements = new Node[4][];
-        private int slotCount, removalCount, changedCount;
-
-        /** Returns the route index for an old array from the last move, valid until the next use of this workspace. */
-        public int getChangedRouteIndex(int index) {
-            return slots[Objects.checkIndex(index, changedCount)];
-        }
+        private int slotCount, removalCount;
 
         private boolean isTarget(int slot) {
             return slot == pickRoute || slot == deliRoute;
@@ -621,7 +607,7 @@ public class XFPDPMoveUtil {
         }
     }
 
-    private static Node[][] move(Solution solution, int srcRouteIdx, int dstRouteIdx, int srcPickPos, int srcDeliPos, int dstPickPos, int dstDeliPos) {
+    private static ChangedRoutes move(Solution solution, int srcRouteIdx, int dstRouteIdx, int srcPickPos, int srcDeliPos, int dstPickPos, int dstDeliPos) {
         if (srcDeliPos < srcPickPos || dstDeliPos < dstPickPos)
             throw new XFVRPException(XFVRPExceptionType.ILLEGAL_ARGUMENT,
                     String.format("Delivery is before pickup (%d %d %d %d)", srcPickPos, srcDeliPos, dstPickPos, dstDeliPos)
@@ -639,16 +625,11 @@ public class XFPDPMoveUtil {
             solution.setRoute(srcRouteIdx, remove(srcRoute, srcPickPos, srcDeliPos));
             solution.setRoute(dstRouteIdx, insertPair(dstRoute, srcRoute[srcPickPos], srcRoute[srcDeliPos], dstPickPos, dstDeliPos));
 
-            return new Node[][]{
-                    srcRoute,
-                    dstRoute
-            };
+            return ChangedRoutes.of(srcRouteIdx, srcRoute, dstRouteIdx, dstRoute);
         } else {
             solution.setRoute(srcRouteIdx, moveIntraRoute(srcRoute, srcRoute[srcPickPos], srcRoute[srcDeliPos], dstPickPos, dstDeliPos));
 
-            return new Node[][]{
-                    srcRoute,
-            };
+            return ChangedRoutes.of(srcRouteIdx, srcRoute);
         }
     }
 

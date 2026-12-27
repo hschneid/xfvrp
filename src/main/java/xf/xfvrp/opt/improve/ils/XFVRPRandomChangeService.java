@@ -68,22 +68,15 @@ public class XFVRPRandomChangeService extends XFVRPOptBase implements XFRandomCh
     }
 
     private boolean checkMove(Choice choice, Solution solution) throws XFVRPException {
-        Node[][] oldRoutes = XFVRPMoveUtil.change(solution, choice.toArray());
+        var change = XFVRPMoveUtil.change(solution, choice.toArray());
 
         Quality q = check(solution);
         if (q.getPenalty() == 0) {
             return true;
         }
 
-        reverseChange(solution, choice.toArray(), oldRoutes);
+        change.reverseChange(solution);
         return false;
-    }
-
-    private void reverseChange(Solution solution, float[] val, Node[][] oldRoutes) {
-        solution.setRoute((int) val[1], oldRoutes[0]);
-        if (oldRoutes.length > 1)
-            solution.setRoute((int) val[2], oldRoutes[1]);
-        solution.resetQualities();
     }
 
     private void chooseSrc(Choice choice, Solution solution) {

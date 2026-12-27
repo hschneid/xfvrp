@@ -1,8 +1,8 @@
 package xf.xfvrp.opt.improve.routebased.move;
 
-import xf.xfvrp.base.Node;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.improve.routebased.ChangedRoutes;
 import xf.xfvrp.opt.improve.routebased.RouteSearchContext;
 import xf.xfvrp.opt.improve.routebased.XFVRPOptImpBase;
 
@@ -50,10 +50,10 @@ public class XFVRPSegmentMove extends XFVRPOptImpBase {
     }
 
     @Override
-    protected Queue<float[]> search(Solution solution) {
-        evaluateDirtyPairs(solution);
+    protected Queue<float[]> search(RouteSearchContext context) {
+        evaluateDirtyPairs(context);
         PriorityQueue<float[]> queue = new PriorityQueue<>((o1, o2) -> Float.compare(o2[0], o1[0]));
-        int nbrOfRoutes = solution.getRoutes().length;
+        int nbrOfRoutes = context.getRoutes().length;
         for (int src = 0; src < nbrOfRoutes; src++) {
             for (int dst = 0; dst < nbrOfRoutes; dst++) {
                 collectDirectedMoves(src, dst, queue);
@@ -63,7 +63,7 @@ public class XFVRPSegmentMove extends XFVRPOptImpBase {
     }
 
     @Override
-    protected Node[][] change(Solution solution, float[] changeParameter) throws XFVRPException {
+    protected ChangedRoutes change(Solution solution, float[] changeParameter) throws XFVRPException {
         return XFVRPMoveUtil.change(solution, changeParameter);
     }
 

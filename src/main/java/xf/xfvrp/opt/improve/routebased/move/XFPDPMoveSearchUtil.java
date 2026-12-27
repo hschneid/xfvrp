@@ -53,7 +53,11 @@ public class XFPDPMoveSearchUtil {
             if (srcRoute[srcPos].getDemand()[0] < 0)
                 continue;
 
-            int srcDeliveryPos = context.getDeliveryPosition(srcRoute[srcPos].getShipmentIdx());
+            var shipment = srcRoute[srcPos].getShipmentIdx();
+            if (context.getDeliveryRouteIndex(shipment) != srcRtIdx) {
+                continue;
+            }
+            int srcDeliveryPos = context.getDeliveryPosition(shipment);
 
             for (int dstPickupPos = 1; dstPickupPos < dstRoute.length; dstPickupPos++) {
                 for (int dstDeliveryPos = dstPickupPos; dstDeliveryPos < dstRoute.length; dstDeliveryPos++) {

@@ -19,7 +19,8 @@ public final class RouteSearchContext {
     private final Node[][] routes;
     private float[][] optimizationDistances;
     private float[][] swapDistances;
-    private int[] deliveryPositions;
+    // Two entries per shipment: the delivery's route slot and its stop position.
+    private int[] deliveryLocations;
 
     public RouteSearchContext(Solution solution) {
         this.solution = solution;
@@ -53,17 +54,34 @@ public final class RouteSearchContext {
         return routeDistances;
     }
 
+    /** Returns the delivery's slot, or -1 if the shipment has no routed delivery. */
+    public int getDeliveryRouteIndex(int shipmentIdx) {
+        prepareDeliveryPairing();
+        var offset = 2 * shipmentIdx;
+        if (deliveryLocations[offset + 1] == 0) {
+            return -1;
+        }
+        return deliveryLocations[offset];
+    }
+
     public int getDeliveryPosition(int shipmentIdx) {
-        if (deliveryPositions == null) {
-            deliveryPositions = new int[solution.getModel().getNbrOfShipments()];
+        prepareDeliveryPairing();
+        return deliveryLocations[2 * shipmentIdx + 1];
+    }
+
+    /** Builds the PDP pairing only when a search actually needs it. */
+    private void prepareDeliveryPairing() {
+        if (deliveryLocations == null) {
+            deliveryLocations = new int[2 * solution.getModel().getNbrOfShipments()];
             for (int rt = routes.length - 1; rt >= 0; rt--) {
                 for (int pos = routes[rt].length - 2; pos >= 1; pos--) {
                     Node node = routes[rt][pos];
                     if (node.getSiteType() != SiteType.CUSTOMER || node.getDemand()[0] > 0) continue;
-                    deliveryPositions[node.getShipmentIdx()] = pos;
+                    var offset = 2 * node.getShipmentIdx();
+                    deliveryLocations[offset] = rt;
+                    deliveryLocations[offset + 1] = pos;
                 }
             }
         }
-        return deliveryPositions[shipmentIdx];
     }
 }
