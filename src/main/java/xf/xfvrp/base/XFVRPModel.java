@@ -129,6 +129,14 @@ public class XFVRPModel {
 		return vehicles.clone();
 	}
 
+	int getNbrOfVehicles() {
+		return vehicles.length;
+	}
+
+	Vehicle getVehicle(int index) {
+		return vehicles[index];
+	}
+
 	/** Resolves a route's vehicle from its start depot, or from the single-type model. */
 	public Vehicle getRouteVehicle(Node start) {
 		if (!hasFleet()) {

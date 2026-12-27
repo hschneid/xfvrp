@@ -15,7 +15,7 @@ xfvrp is a fast and easy-to-use solver for Rich Vehicle Routing Problems like
 - Multiple depots
 - Heterogeneous fleet
 - Pick and delivery or backhauls
-- Replenishment sites
+- Replenishment sites and transshipment hubs for fixed PDP route presets
 - State of the art optimization heuristics
 - Presettings (i.e. packages must be loaded together or not)
 - Open route planning (start and/or end)
@@ -331,8 +331,9 @@ require no optimizer or `NONE` for now.
 | `setWithPDP(boolean)` | `false` | Enable Pickup-and-Delivery mode |
 | `setPredefinedSolutionString(String)` | `null` | Route preset; optional assignments `{[depot\|vehicle](id,id,...),(id,...)}` |
 
-Set a custom mixed fleet heuristic directly on `XFVRP` with `xfvrp.setMixedFleetHeuristic(...)`.
-By default, XFVRP uses `DefaultMixedFleetHeuristic`.
+XFVRP uses `DefaultMixedFleetHeuristic` for ordinary fleet planning. The heuristic is owned by
+`XFVRP`, not by `XFVRPParameter`, and is not configurable through the current public API.
+Coupled presets bypass independent route selection so that their tours stay together.
 
 ### Report
 
@@ -360,6 +361,9 @@ As a general purpose solver, XFVRP is not fully compatible with single problem s
 ## Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request. For major changes, please open an issue first to discuss what you would like to change.
+
+Follow the [XFVRP coding guidelines](AGENTS.md) for architecture, performance, and tests.
+The [transshipment design and roadmap](TRANSSHIPMENTS.md) describe what is implemented and what is still open.
 
 1. Fork the repository
 2. Create your feature branch (`git checkout -b feature/my-feature`)

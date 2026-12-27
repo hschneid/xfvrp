@@ -17,7 +17,7 @@ public class NormalizeSolutionService {
 
 	/**
 	 * Normalizes the solution by removing empty routes and adding an empty route for
-	 * each available depot (multi-depot) and a replenish template when needed.
+	 * each depot and vehicle type in the model, and a replenish template when needed.
 	 * The depot IDs of these templates are assigned for reporting. Empty slots can
 	 * be reused without moving occupied routes to different array indices.
 	 */
@@ -86,11 +86,36 @@ public class NormalizeSolutionService {
 
 	private static void addEmptyRoutes(Solution solution) {
 		var model = solution.getModel();
-		// Erzeuge für jedes Depot eine leere Tour.
-		for (int i = 0; i < model.getNbrOfDepots(); i++) {
-			var depot = Util.createIdNode(model.getNodes()[i], i);
-			solution.addRoute(new Node[]{depot, depot});
+		var bindVehicle = model.hasFleet();
+		var depotId = 0;
+		if (bindVehicle) {
+			depotId = nextFleetTemplateId(solution);
 		}
+		var vehicleCount = model.getNbrOfVehicles();
+		for (int i = 0; i < model.getNbrOfDepots(); i++) {
+			var depot = model.getNodes()[i];
+			for (int vehicleIdx = 0; vehicleIdx < vehicleCount; vehicleIdx++) {
+				var end = Util.createIdNode(depot, depotId);
+				// Keep single-type starts unbound: the model supplies their vehicle.
+				var start = end;
+				if (bindVehicle) {
+					start = depot.createRouteStart(depotId, model.getVehicle(vehicleIdx));
+				}
+				solution.addRoute(new Node[]{start, end});
+				depotId++;
+			}
+		}
+	}
+
+	/** Starts above the occupied IDs and the reserved ID of the separate replenish template. */
+	private static int nextFleetTemplateId(Solution solution) {
+		var depotId = solution.getModel().getNbrOfDepots() + 1;
+		for (var route : solution.getRoutes()) {
+			if (route != null && route.length > 0) {
+				depotId = Math.max(depotId, route[0].getDepotId() + 1);
+			}
+		}
+		return depotId;
 	}
 
 	/** Places only replenish hubs on the template used by the existing search operators. */
