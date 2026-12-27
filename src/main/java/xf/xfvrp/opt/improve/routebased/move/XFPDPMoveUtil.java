@@ -4,6 +4,7 @@ import xf.xfvrp.base.HubType;
 import xf.xfvrp.base.LoadType;
 import xf.xfvrp.base.Node;
 import xf.xfvrp.base.SiteType;
+import xf.xfvrp.base.XFVRPModel;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.exception.XFVRPExceptionType;
 import xf.xfvrp.opt.Solution;
@@ -54,7 +55,7 @@ public class XFPDPMoveUtil {
      * @return the original arrays of just the changed routes, in ascending slot order, for structural undo
      * @throws IllegalArgumentException if the move refers to invalid slots, stops or gaps
      */
-    public static Node[][] fullShipmentMove(Solution solution, float[] values, FullShipmentMoveWorkspace work) {
+    public static Node[][] fullShipmentMove(Solution solution, float[] values, ShipmentMoveWorkspace work) {
         work.changedCount = 0;
         try {
             readFullShipmentMove(solution, values, work);
@@ -66,7 +67,196 @@ public class XFPDPMoveUtil {
         }
     }
 
-    private static void readFullShipmentMove(Solution solution, float[] values, FullShipmentMoveWorkspace work) {
+    /**
+     * Moves one customer endpoint of a routed shipment. The move contains
+     * {@code [srcRouteIdx, dstRouteIdx, srcPos, dstPos, newRouteHubPos, oldRouteHubPos, hubIdx]}.
+     * Gaps refer to the original routes. The hub fields are read only when adding a handoff.
+     * The existing shipment chain is assumed valid; the move does not evaluate or normalize it.
+     *
+     * @param work reusable scratch space that also maps each returned array to its route index
+     * @return the original arrays of just the changed routes, in ascending slot order, for structural undo
+     * @throws IllegalArgumentException if the move refers to invalid slots, stops or gaps
+     */
+    public static Node[][] partialShipmentMove(Solution solution, float[] values, ShipmentMoveWorkspace work) {
+        work.changedCount = 0;
+        try {
+            readEndpointMove(solution, values, work);
+            if (work.srcRoute == work.dstRoute) {
+                return reorderEndpoint(solution, work);
+            }
+            return moveEndpointAcrossRoutes(solution, values, work);
+        } finally {
+            work.clear();
+        }
+    }
+
+    private static void readEndpointMove(Solution solution, float[] values, ShipmentMoveWorkspace work) {
+        if (values == null || values.length != 7) {
+            throw new IllegalArgumentException("A partial PDP shipment move requires seven fields.");
+        }
+        if (!solution.getModel().getParameter().isWithPDP()) {
+            throw new IllegalArgumentException("A partial shipment move requires a pickup-and-delivery model.");
+        }
+        var routes = solution.getRoutes();
+        work.srcRoute = index(values[0], 0, routes.length, "srcRouteIdx");
+        work.dstRoute = index(values[1], 0, routes.length, "dstRouteIdx");
+        var source = routeAt(routes, work.srcRoute);
+        var target = routeAt(routes, work.dstRoute);
+        work.srcPos = index(values[2], 1, source.length - 1, "srcPos");
+        work.dstPos = index(values[3], 1, target.length, "dstPos");
+        var endpoint = source[work.srcPos];
+        var type = endpoint.getLoadType();
+        if (endpoint.getSiteType() != SiteType.CUSTOMER || endpoint.getShipmentIdx() < 0
+                || (type != LoadType.PICKUP && type != LoadType.DELIVERY)) {
+            throw new IllegalArgumentException("srcPos must identify a customer pickup or delivery of a shipment.");
+        }
+        work.endpoint = endpoint;
+        work.movesPickup = type == LoadType.PICKUP;
+        var step = 1;
+        if (!work.movesPickup) {
+            step = -1;
+        }
+        work.pairedPos = PDPShipmentChainService.findStop(source, endpoint.getShipmentIdx(), work.srcPos + step, step);
+        if (work.pairedPos < 0) {
+            throw new IllegalArgumentException("The selected endpoint does not have a paired stop on its route.");
+        }
+    }
+
+    private static Node[][] reorderEndpoint(Solution solution, ShipmentMoveWorkspace work) {
+        var route = solution.getRoutes()[work.srcRoute];
+        checkEndpointGap(route, work.dstPos, work.pairedPos, work.movesPickup);
+        var replacement = replaceEndpoint(route, work.srcPos, work.dstPos, work.endpoint, work);
+        if (Arrays.equals(route, replacement)) {
+            return NO_CHANGES;
+        }
+        work.addReplacement(work.srcRoute, replacement);
+        return applyEdits(solution, 1, work);
+    }
+
+    /** Resolves the chain in shipment order, not the order of slots in the solution. */
+    private static Node[][] moveEndpointAcrossRoutes(Solution solution, float[] values, ShipmentMoveWorkspace work) {
+        var routes = solution.getRoutes();
+        var otherEndpoint = routes[work.srcRoute][work.pairedPos];
+        if (otherEndpoint.getTransferId() != null) {
+            var chain = work.chain();
+            var load = work.srcPos;
+            var unload = work.pairedPos;
+            if (!work.movesPickup) {
+                load = work.pairedPos;
+                unload = work.srcPos;
+            }
+            var start = chain.collect(solution, work.srcRoute, work.endpoint.getShipmentIdx(), load, unload);
+            var last = chain.follow(routes, start, work.dstRoute, work.movesPickup);
+            if (chain.route(last) == work.dstRoute) {
+                return shortenChain(solution, chain, last, work);
+            }
+            var otherPos = chain.unload(last);
+            if (!work.movesPickup) {
+                otherPos = chain.load(last);
+            }
+            otherEndpoint = routes[chain.route(last)][otherPos];
+        }
+        return extendChain(solution, values, otherEndpoint, work);
+    }
+
+    /** Removes only the obsolete end. The target's surviving operation keeps its node and transfer ID. */
+    private static Node[][] shortenChain(Solution solution, PDPShipmentChainService chain, int targetLeg, ShipmentMoveWorkspace work) {
+        var routes = solution.getRoutes();
+        var obsolete = chain.load(targetLeg);
+        var retained = chain.unload(targetLeg);
+        if (!work.movesPickup) {
+            obsolete = chain.unload(targetLeg);
+            retained = chain.load(targetLeg);
+        }
+        var target = routes[work.dstRoute];
+        checkEndpointGap(target, work.dstPos, retained, work.movesPickup);
+        for (int leg = 0; leg < chain.end(); leg = chain.next(leg)) {
+            var slot = chain.route(leg);
+            if (leg == targetLeg) {
+                work.addReplacement(slot, replaceEndpoint(target, obsolete, work.dstPos, work.endpoint, work));
+            } else if (chain.discarded(leg)) {
+                work.addReplacement(slot, remove(routes[slot], chain.load(leg), chain.unload(leg)));
+            }
+        }
+        return applyEdits(solution, work.slotCount, work);
+    }
+
+    /** Adds a boundary handoff without modifying the existing chain beyond the moved endpoint. */
+    private static Node[][] extendChain(Solution solution, float[] values, Node otherEndpoint, ShipmentMoveWorkspace work) {
+        var source = solution.getRoutes()[work.srcRoute];
+        var target = solution.getRoutes()[work.dstRoute];
+        var newRouteHubPos = index(values[4], 1, target.length, "newRouteHubPos");
+        var oldRouteHubPos = index(values[5], 1, source.length, "oldRouteHubPos");
+        var hub = transshipmentHub(solution.getModel(), values[6]);
+        checkEndpointOrder(oldRouteHubPos, work.pairedPos, work.movesPickup);
+        if ((work.movesPickup && work.dstPos > newRouteHubPos) || (!work.movesPickup && newRouteHubPos > work.dstPos)) {
+            throw invalidStopOrder();
+        }
+        checkSegment(source, 1, source.length - 1);
+        checkSegment(target, 1, target.length - 1);
+
+        var key = transferKey(work.endpoint, hub);
+        if (solution.hasTransfers() && hasTransferId(solution, key)) {
+            key = nextTransferId(solution, key);
+        }
+        Node[] newSource;
+        Node[] newTarget;
+        if (work.movesPickup) {
+            var load = hub.createTransferOperation(key, work.endpoint);
+            var unload = hub.createTransferOperation(key, otherEndpoint);
+            newSource = replaceEndpoint(source, work.srcPos, oldRouteHubPos, load, work);
+            newTarget = insertPair(target, work.endpoint, unload, work.dstPos, newRouteHubPos);
+        } else {
+            var load = hub.createTransferOperation(key, otherEndpoint);
+            var unload = hub.createTransferOperation(key, work.endpoint);
+            newSource = replaceEndpoint(source, work.srcPos, oldRouteHubPos, unload, work);
+            newTarget = insertPair(target, load, work.endpoint, newRouteHubPos, work.dstPos);
+        }
+        if (work.srcRoute < work.dstRoute) {
+            work.addReplacement(work.srcRoute, newSource);
+            work.addReplacement(work.dstRoute, newTarget);
+        } else {
+            work.addReplacement(work.dstRoute, newTarget);
+            work.addReplacement(work.srcRoute, newSource);
+        }
+        return applyEdits(solution, 2, work);
+    }
+
+    private static Node[] replaceEndpoint(Node[] route, int from, int to, Node endpoint, ShipmentMoveWorkspace work) {
+        var removal = work.removalCount;
+        work.addRemoval(from);
+        return replaceStops(route, work.removals, removal, removal + 1, to, route.length, endpoint, null);
+    }
+
+    /** Gaps before a retained unload are valid for pickups; deliveries need a gap after the retained load. */
+    private static void checkEndpointOrder(int gap, int retained, boolean pickup) {
+        if ((pickup && gap > retained) || (!pickup && gap <= retained)) {
+            throw invalidStopOrder();
+        }
+    }
+
+    private static void checkEndpointGap(Node[] route, int gap, int retained, boolean pickup) {
+        checkEndpointOrder(gap, retained, pickup);
+        if (pickup) {
+            checkSegment(route, gap, retained);
+        } else {
+            checkSegment(route, retained + 1, gap);
+        }
+    }
+
+    private static void checkSegment(Node[] route, int start, int end) {
+        for (int i = start; i < end; i++) {
+            checkSegmentStop(route[i]);
+        }
+    }
+
+    private static void checkSegmentStop(Node node) {
+        if (node.isReplenishHub() || node.getSiteType() == SiteType.DEPOT) {
+            throw new IllegalArgumentException("A PDP shipment cannot be moved through an interior depot or replenish stop.");
+        }
+    }
+
+    private static void readFullShipmentMove(Solution solution, float[] values, ShipmentMoveWorkspace work) {
         if (values == null || values.length != 9) {
             throw new IllegalArgumentException("A full PDP shipment move requires nine fields.");
         }
@@ -99,13 +289,18 @@ public class XFPDPMoveUtil {
 
         work.pickHubPos = index(values[6], 1, pickTarget.length, "dstPickHubPos");
         work.deliHubPos = index(values[7], 1, deliTarget.length, "dstDeliHubPos");
-        work.hub = model.getNodes()[index(values[8], 0, model.getNbrOfNodes(), "hubIdx")];
-        if (work.hub.getHubType() != HubType.TRANSSHIPMENT) {
-            throw new IllegalArgumentException("hubIdx must identify a transshipment hub.");
-        }
+        work.hub = transshipmentHub(model, values[8]);
         if (work.pickPos > work.pickHubPos || work.deliHubPos > work.deliPos) {
             throw invalidStopOrder();
         }
+    }
+
+    private static Node transshipmentHub(XFVRPModel model, float value) {
+        var hub = model.getNodes()[index(value, 0, model.getNbrOfNodes(), "hubIdx")];
+        if (hub.getHubType() != HubType.TRANSSHIPMENT) {
+            throw new IllegalArgumentException("hubIdx must identify a transshipment hub.");
+        }
+        return hub;
     }
 
     private static int index(float value, int start, int end, String name) {
@@ -129,10 +324,10 @@ public class XFPDPMoveUtil {
     }
 
     /** Collects removal positions and validates the insertion segments in the same route pass. */
-    private static String collectShipment(Solution solution, FullShipmentMoveWorkspace work) {
+    private static String collectShipment(Solution solution, ShipmentMoveWorkspace work) {
         String key = null;
         if (work.hub != null) {
-            key = "move:" + work.pickup.getShipmentIdx() + ":" + work.hub.getIdx();
+            key = transferKey(work.pickup, work.hub);
         }
 
         if (solution.hasTransfers()) {
@@ -148,8 +343,12 @@ public class XFPDPMoveUtil {
         return key;
     }
 
+    private static String transferKey(Node endpoint, Node hub) {
+        return "move:" + endpoint.getShipmentIdx() + ":" + hub.getIdx();
+    }
+
     /** Visits only the source and two targets in an uncoupled plan, in slot order. */
-    private static void collectDirectRoutes(Node[][] routes, FullShipmentMoveWorkspace work) {
+    private static void collectDirectRoutes(Node[][] routes, ShipmentMoveWorkspace work) {
         var slot = Math.min(work.srcRoute, Math.min(work.pickRoute, work.deliRoute));
         while (slot < routes.length) {
             collectRoute(routes[slot], slot, slot == work.srcRoute, null, work);
@@ -168,7 +367,7 @@ public class XFPDPMoveUtil {
     }
 
     /** Uses the existing transfer flags to skip unrelated routes when locating the old chain. */
-    private static boolean collectCoupledRoutes(Solution solution, String key, FullShipmentMoveWorkspace work) {
+    private static boolean collectCoupledRoutes(Solution solution, String key, ShipmentMoveWorkspace work) {
         var routes = solution.getRoutes();
         var collision = false;
         for (int slot = 0; slot < routes.length; slot++) {
@@ -188,7 +387,7 @@ public class XFPDPMoveUtil {
         return collision;
     }
 
-    private static boolean collectRoute(Node[] route, int slot, boolean scanShipment, String key, FullShipmentMoveWorkspace work) {
+    private static boolean collectRoute(Node[] route, int slot, boolean scanShipment, String key, ShipmentMoveWorkspace work) {
         var target = work.isTarget(slot);
         var end = route.length - 1;
         var segmentStart = end;
@@ -212,8 +411,8 @@ public class XFPDPMoveUtil {
         var collision = false;
         for (int i = from; i < to; i++) {
             var node = route[i];
-            if (i >= segmentStart && i < segmentEnd && (node.isReplenishHub() || node.getSiteType() == SiteType.DEPOT)) {
-                throw new IllegalArgumentException("A PDP shipment cannot be moved through an interior depot or replenish stop.");
+            if (i >= segmentStart && i < segmentEnd) {
+                checkSegmentStop(node);
             }
             if (scanShipment && node.getShipmentIdx() == ship && node.isServiceStop()) {
                 work.addRemoval(i);
@@ -257,7 +456,7 @@ public class XFPDPMoveUtil {
     }
 
     /** Prepares all replacements before writing any route, including customerless mainlines. */
-    private static int prepareRoutes(Node[][] routes, String key, FullShipmentMoveWorkspace work) {
+    private static int prepareRoutes(Node[][] routes, String key, ShipmentMoveWorkspace work) {
         var pickUnload = work.delivery;
         var pickUnloadPos = work.deliPos;
         Node deliLoad = null;
@@ -289,23 +488,31 @@ public class XFPDPMoveUtil {
         return changed;
     }
 
-    /** Copies runs of unchanged stops between the sorted insertions and removals on the original array. */
-    private static Node[] replaceStops(Node[] original, int[] removed, int from, int to, int loadPos, int unloadPos,
-                                       Node load, Node unload) {
-        if (from == to) {
-            return insertPair(original, load, unload, loadPos, unloadPos);
+    /** Copies unchanged blocks between removals and up to two insertions on the original array. */
+    private static Node[] replaceStops(Node[] original, int[] removed, int from, int to, int firstPos, int secondPos,
+                                       Node first, Node second) {
+        if (from == to && first != null && second != null) {
+            return insertPair(original, first, second, firstPos, secondPos);
         }
         var length = original.length - (to - from);
-        if (load != null) {
-            length += 2;
-        } else if (to - from == 2) {
+        if (first == null && second == null && to - from == 2) {
             return remove(original, removed[from], removed[from + 1]);
+        }
+        if (first != null) {
+            length++;
+        } else {
+            firstPos = original.length;
+        }
+        if (second != null) {
+            length++;
+        } else {
+            secondPos = original.length;
         }
         var replacement = new Node[length];
         var in = 0;
         var out = 0;
-        while (from < to || loadPos < original.length || unloadPos < original.length) {
-            var next = Math.min(loadPos, unloadPos);
+        while (from < to || firstPos < original.length || secondPos < original.length) {
+            var next = Math.min(firstPos, secondPos);
             if (from < to) {
                 next = Math.min(next, removed[from]);
             }
@@ -314,13 +521,13 @@ public class XFPDPMoveUtil {
                 System.arraycopy(original, in, replacement, out, count);
                 out += count;
             }
-            if (next == loadPos) {
-                replacement[out++] = load;
-                loadPos = original.length;
+            if (next == firstPos) {
+                replacement[out++] = first;
+                firstPos = original.length;
             }
-            if (next == unloadPos) {
-                replacement[out++] = unload;
-                unloadPos = original.length;
+            if (next == secondPos) {
+                replacement[out++] = second;
+                secondPos = original.length;
             }
             in = next;
             if (from < to && next == removed[from]) {
@@ -332,7 +539,7 @@ public class XFPDPMoveUtil {
         return replacement;
     }
 
-    private static Node[][] applyEdits(Solution solution, int changed, FullShipmentMoveWorkspace work) {
+    private static Node[][] applyEdits(Solution solution, int changed, ShipmentMoveWorkspace work) {
         if (changed == 0) {
             return NO_CHANGES;
         }
@@ -353,9 +560,12 @@ public class XFPDPMoveUtil {
     }
 
     /** Reusable scratch space for one search thread. It holds no route arrays between calls. */
-    public static final class FullShipmentMoveWorkspace {
+    public static final class ShipmentMoveWorkspace {
         private int srcRoute, pickRoute, deliRoute, pickPos, deliPos, pickHubPos, deliHubPos;
-        private Node pickup, delivery, hub;
+        private int dstRoute, srcPos, dstPos, pairedPos;
+        private boolean movesPickup;
+        private Node pickup, delivery, hub, endpoint;
+        private PDPShipmentChainService chain;
         // Each pair stores the slot index and the end of its range in the removal buffer.
         private int[] slots = new int[8];
         private int[] removals = new int[8];
@@ -388,6 +598,18 @@ public class XFPDPMoveUtil {
             slotCount++;
         }
 
+        private void addReplacement(int slot, Node[] route) {
+            addSlot(slot);
+            replacements[slotCount - 1] = route;
+        }
+
+        private PDPShipmentChainService chain() {
+            if (chain == null) {
+                chain = new PDPShipmentChainService();
+            }
+            return chain;
+        }
+
         private void clear() {
             Arrays.fill(replacements, 0, slotCount, null);
             slotCount = 0;
@@ -395,6 +617,7 @@ public class XFPDPMoveUtil {
             pickup = null;
             delivery = null;
             hub = null;
+            endpoint = null;
         }
     }
 

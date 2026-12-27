@@ -18,7 +18,7 @@ import xf.xfvrp.opt.init.ModelBuilder
 
 class XFPDPTransshipmentMoveSpec extends Specification {
 
-    def work = new XFPDPMoveUtil.FullShipmentMoveWorkspace()
+    def work = new XFPDPMoveUtil.ShipmentMoveWorkspace()
 
     def "Replaces a mainline chain with a direct shipment and returns all four original routes"() {
         given:
@@ -190,7 +190,7 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         thrown(IndexOutOfBoundsException)
 
         when:
-        def next = XFPDPMoveUtil.fullShipmentMove(solution, [6, 6, 6, 1, 2, 2, 0, 0, 0] as float[], work)
+        def next = XFPDPMoveUtil.partialShipmentMove(solution, [6, 6, 4, 2, 0, 0, 0] as float[], work)
 
         then:
         changedSlots(next) == [6]
@@ -252,6 +252,197 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         solution.routes.toList().withIndex().every { route, i -> route.is(old[i]) }
     }
 
+    def "Reorders a #endpoint on its route without changing either handoff"() {
+        given:
+        def model = buildModel()
+        def nodes = nodesById(model)
+        def chain = mainline(nodes)
+        chain[0].addAll(1, [nodes['+B'], nodes['-B']])
+        chain[2].addAll(1, [nodes['+C'], nodes['-C']])
+        def solution = plan(model, chain)
+        def old = solution.routes.clone()
+        def oldOperation = old[slot].find { it.transferId != null }
+
+        when:
+        def oldRoutes = XFPDPMoveUtil.partialShipmentMove(solution,
+                [slot, slot, srcPos, dstPos, -99, Float.NaN, Float.POSITIVE_INFINITY] as float[], work)
+
+        then:
+        changedSlots(oldRoutes) == [slot]
+        oldRoutes[0].is(old[slot])
+        solution.routes[slot]*.externID == expected
+        solution.routes[slot].find { it.transferId != null }.is(oldOperation)
+        (0..2).findAll { it != slot }.every { solution.routes[it].is(old[it]) }
+        new EvaluationService().check(solution).penalty == 0
+
+        when:
+        def reordered = solution.routes[slot]
+        def endpointPos = reordered.toList().findIndexOf { it.is(old[slot][srcPos]) }
+        def unchanged = XFPDPMoveUtil.partialShipmentMove(solution,
+                [slot, slot, endpointPos, endpointPos + 1, 0, 0, 0] as float[], work)
+
+        then:
+        unchanged.length == 0
+        solution.routes[slot].is(reordered)
+
+        where:
+        endpoint   | slot | srcPos | dstPos | expected
+        'pickup'   | 0    | 1      | 4      | ['D', '+B', '-B', '+A', 'HA', 'D']
+        'delivery' | 2    | 4      | 2      | ['D', 'HB', '-A', '+C', '-C', 'D']
+    }
+
+    def "Adds a handoff when a #endpoint moves to an uninvolved tour"() {
+        given:
+        def model = buildModel()
+        def nodes = nodesById(model)
+        def hub = nodes.HA
+        def reserved = 'move:' + nodes['+A'].shipmentIdx + ':' + hub.idx
+        def solution = plan(model, mainline(nodes, reserved) + [[nodes['+B'], nodes['-B']], [nodes['+C'], nodes['-C']]])
+        def old = solution.routes.clone()
+        def retained = old[slot].find { it.transferId != null }
+
+        when:
+        def oldRoutes = XFPDPMoveUtil.partialShipmentMove(solution,
+                [slot, 3, srcPos, dstPos, newHubPos, oldHubPos, hub.idx] as float[], work)
+        def newHandoff = solution.routes[3].find { it.transferId != null }
+        def paired = solution.routes[slot].find { it.transferId == newHandoff.transferId }
+
+        then:
+        changedSlots(oldRoutes) == [slot, 3]
+        oldRoutes[0].is(old[slot])
+        oldRoutes[1].is(old[3])
+        solution.routes[slot]*.externID == expectedSource
+        solution.routes[3]*.externID == expectedTarget
+        newHandoff.transferId != reserved
+        newHandoff.loadType == direction
+        newHandoff.serviceTime == serviceTime
+        paired.loadType != direction
+        paired.shipID == 'A'
+        newHandoff.shipID == 'A'
+        solution.routes[slot].find { it.transferId == retained.transferId }.is(retained)
+        (0..4).findAll { it != slot && it != 3 }.every { solution.routes[it].is(old[it]) }
+        new EvaluationService().check(solution).penalty == 0
+
+        where:
+        endpoint   | slot | srcPos | dstPos | newHubPos | oldHubPos | direction         | serviceTime | expectedSource        | expectedTarget
+        'pickup'   | 0    | 1      | 1      | 3         | 2         | LoadType.DELIVERY | 2           | ['D', 'HA', 'HA', 'D'] | ['D', '+A', '+B', '-B', 'HA', 'D']
+        'delivery' | 2    | 2      | 3      | 1         | 3         | LoadType.PICKUP   | 3           | ['D', 'HB', 'HA', 'D'] | ['D', 'HA', '+B', '-B', '-A', 'D']
+    }
+
+    def "Uses the single gap of an empty bound template for an endpoint and its handoff"() {
+        given:
+        def model = buildModel(fleet: true)
+        def nodes = nodesById(model)
+        def solution = plan(model, [[nodes['+A'], nodes['-A']]])
+        NormalizeSolutionService.normalizeRoute(solution)
+        def start = solution.routes[1][0]
+
+        when:
+        def oldRoutes = XFPDPMoveUtil.partialShipmentMove(solution, [0, 1, 2, 1, 1, 2, nodes.HA.idx] as float[], work)
+
+        then:
+        changedSlots(oldRoutes) == [0, 1]
+        solution.routes.collect { it*.externID } == [['D', '+A', 'HA', 'D'], ['D', 'HA', '-A', 'D']]
+        solution.routes[1][0].is(start)
+        solution.routes[0][2].transferId == solution.routes[1][1].transferId
+        solution.quality.penalty == 0
+        solution.quality.cost == 0
+    }
+
+    def "Shortens the chain at the #endpoint in shipment order, keeping the surviving handoff"() {
+        given:
+        def model = buildModel()
+        def nodes = nodesById(model)
+        def chain = mainline(nodes).reverse()
+        chain[1].addAll(1, [nodes['+B'], nodes['-B']])
+        def solution = plan(model, chain + [[nodes['+C'], nodes['-C']]])
+        def old = solution.routes.clone()
+
+        when:
+        def oldRoutes = XFPDPMoveUtil.partialShipmentMove(solution,
+                [slot, 1, srcPos, dstPos, -99, Float.NaN, Float.POSITIVE_INFINITY] as float[], work)
+
+        then:
+        changedSlots(oldRoutes) == slots
+        oldRoutes.toList().withIndex().every { route, i -> route.is(old[slots[i]]) }
+        solution.routes[1]*.externID == target
+        solution.routes[1].find { it.transferId == key }.is(old[1].find { it.transferId == key })
+        solution.routes[slot]*.externID == ['D', 'D']
+        solution.routes[2 - slot].is(old[2 - slot])
+        solution.routes[3].is(old[3])
+        new EvaluationService().check(solution).penalty == 0
+
+        where:
+        endpoint   | slot | srcPos | dstPos | slots  | key      | target
+        'pickup'   | 2    | 1      | 4      | [1, 2] | 'a-east' | ['D', '+B', '-B', '+A', 'HB', 'D']
+        'delivery' | 0    | 2      | 2      | [0, 1] | 'a-west' | ['D', 'HA', '-A', '+B', '-B', 'D']
+    }
+
+    def "Removes the whole chain when the #endpoint moves to the other customer's tour"() {
+        given:
+        def model = buildModel()
+        def nodes = nodesById(model)
+        def solution = plan(model, mainline(nodes) + [[nodes['+B'], nodes['-B']], [nodes['+C'], nodes['-C']]])
+        def old = solution.routes.clone()
+
+        when:
+        def oldRoutes = XFPDPMoveUtil.partialShipmentMove(solution,
+                [source, target, srcPos, 2, Float.NaN, -99, 0] as float[], work)
+
+        then:
+        changedSlots(oldRoutes) == [0, 1, 2]
+        solution.routes[target]*.externID == ['D', '+A', '-A', 'D']
+        solution.routes[source]*.externID == ['D', 'D']
+        solution.routes[1]*.externID == ['D', 'D']
+        !solution.hasTransfers()
+        solution.routes[3].is(old[3])
+        solution.routes[4].is(old[4])
+        new EvaluationService().check(solution).penalty == 0
+
+        when:
+        oldRoutes.toList().withIndex().each { route, i -> solution.setRoute(work.getChangedRouteIndex(i), route) }
+
+        then:
+        solution.routes.toList().withIndex().every { route, i -> route.is(old[i]) }
+        solution.hasTransfers()
+
+        where:
+        endpoint   | source | target | srcPos
+        'pickup'   | 0      | 2      | 1
+        'delivery' | 2      | 0      | 2
+    }
+
+    def "Rejects #reason for a partial move without writing any route"() {
+        given:
+        def model = buildModel(replenish: true)
+        def nodes = nodesById(model)
+        def solution = plan(model, mainline(nodes) + [[nodes['+B'], nodes['-B']]])
+        NormalizeSolutionService.normalizeRoute(solution)
+        def old = solution.routes.clone()
+        def ids = solution.routeIds.clone()
+
+        when:
+        XFPDPMoveUtil.partialShipmentMove(solution, (fields + [nodes.HA.idx]) as float[], work)
+
+        then:
+        def error = thrown(IllegalArgumentException)
+        error.message.contains(reason)
+        solution.routes.toList().withIndex().every { route, i -> route.is(old[i]) }
+        solution.routeIds.toList() == ids.toList()
+
+        where:
+        fields                   | reason
+        [1, 0, 1, 1, 0, 0]       | 'customer pickup or delivery'
+        [0, 3, 1, 0, 1, 1]       | 'dstPos'
+        [0, 0, 1, 3, 0, 0]       | 'loaded before it is unloaded'
+        [0, 1, 1, 3, 0, 0]       | 'loaded before it is unloaded'
+        [2, 1, 2, 1, 0, 0]       | 'loaded before it is unloaded'
+        [0, 3, 1, 1, 2, 3]       | 'loaded before it is unloaded'
+        [2, 3, 2, 3, 1, 1]       | 'loaded before it is unloaded'
+        [0, 3, 1, 1, Float.NaN, 1] | 'newRouteHubPos'
+        [0, 5, 1, 1, 2, 1]       | 'interior depot or replenish stop'
+    }
+
     private List<Integer> changedSlots(Node[][] oldRoutes) {
         oldRoutes.toList().withIndex().collect { route, i -> work.getChangedRouteIndex(i) }
     }
@@ -304,10 +495,10 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         return solution
     }
 
-    private static List<List<Node>> mainline(Map<String, Node> nodes) {
+    private static List<List<Node>> mainline(Map<String, Node> nodes, String westKey = 'a-west') {
         [
-                [nodes['+A'], nodes.HA.createTransferOperation('a-west', nodes['-A'])],
-                [nodes.HA.createTransferOperation('a-west', nodes['+A']), nodes.HB.createTransferOperation('a-east', nodes['-A'])],
+                [nodes['+A'], nodes.HA.createTransferOperation(westKey, nodes['-A'])],
+                [nodes.HA.createTransferOperation(westKey, nodes['+A']), nodes.HB.createTransferOperation('a-east', nodes['-A'])],
                 [nodes.HB.createTransferOperation('a-east', nodes['+A']), nodes['-A']]
         ]
     }
