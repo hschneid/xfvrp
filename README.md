@@ -355,8 +355,7 @@ The input check rejects incompatible optimizers before XFVRP reads the travel me
 
 The selector returns `IMixedFleetHeuristic`. Only the concrete NoFleet, Default, and Heterogeneous
 heuristics implement this interface; each directly extends the single `MixedFleetHeuristicBase`,
-which exposes protected helpers only. The deprecated InTurn heuristic keeps its legacy helpers
-locally and does not depend on the shared base.
+which exposes protected helpers only. The former InTurn heuristic has been removed.
 
 | Input | Heuristic | Splitting |
 |---|---|---|
@@ -369,8 +368,7 @@ locally and does not depend on the shared base.
 The default heuristic is greedy and retains its existing type priority and route ranking. Joint
 planning creates one shared, vehicle-bound model and a trivial initial plan; it does not perform a
 separate search over fleet combinations. All selected optimizers are executed once in order; an
-ILS optimizer performs its own internal iteration. `InTurnMixedFleetHeuristic` is deprecated and
-is not selected automatically.
+ILS optimizer performs its own internal iteration.
 
 Customer ShipIDs enable PDP even if `setWithPDP(...)` was not called. Each nonblank ID must have
 exactly one pickup and one delivery with finite, opposite quantities in every compartment.

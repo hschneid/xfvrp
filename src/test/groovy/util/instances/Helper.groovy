@@ -1,9 +1,11 @@
 package util.instances
 
+import xf.xfvrp.XFVRP
 import xf.xfvrp.base.Node
 import xf.xfvrp.base.NormalizeSolutionService
 import xf.xfvrp.base.SiteType
 import xf.xfvrp.base.XFVRPModel
+import xf.xfvrp.base.metric.EucledianMetric
 import xf.xfvrp.opt.Solution
 import xf.xfvrp.report.Report
 import xf.xfvrp.report.RouteReport
@@ -11,6 +13,7 @@ import xf.xfvrp.report.RouteReport
 import java.util.stream.Collectors
 
 class Helper {
+
 
     static Solution set(Node... nodes) {
         def modelNodes = new ArrayList<Node>()
