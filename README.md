@@ -260,8 +260,9 @@ route selector. The planner reserves all explicitly named vehicles first. It the
 assigns the remaining preset tours, followed by tours for stops not covered by the preset, to the
 first suitable type with availability. It does not search for alternative fleet combinations.
 The plan is checked as a whole; an infeasible preset raises an input error, not a partial report.
-For now, presets with assignments require no optimizer or `XFVRPOptTypes.NONE`. Presets without
-assignments use the existing planning and optimization behavior.
+Presets initialize the plan; their stop order and assignments are not constraints on customers in
+later optimization. Presets with assignments require an optimizer that supports joint plans, such
+as `PDP_SHIPMENT_MOVE` for eligible PDP inputs, or no optimization.
 
 #### PDP transfers
 
@@ -273,11 +274,11 @@ xfvrp.getParameters().setPredefinedSolutionString("{(+1,HA),(HA,-1)}");
 xfvrp.addOptType(XFVRPOptTypes.NONE);
 ```
 
-The preset uses external node IDs. Missing shipment endpoints are added to the same route as
-their specified counterparts; only explicitly split endpoints require a transfer. A bare hub ID
+The preset uses external node IDs. In the initial plan, missing shipment endpoints are added to the
+same route as their specified counterparts; only explicitly split endpoints require a transfer. A bare hub ID
 marks a possible position for an inferred transfer, not a visit on its own.
 
-To fix a mainline from `HA` to `HB` for shipment `1`, specify the individual operations:
+To initialize a mainline from `HA` to `HB` for shipment `1`, specify the individual operations:
 
 ```java
 xfvrp.getParameters().setPredefinedSolutionString(
@@ -286,7 +287,7 @@ xfvrp.getParameters().setPredefinedSolutionString(
 
 `hub:LOAD:shipment` and `hub:UNLOAD:shipment` use the hub's external ID and the shipment ID
 set with `setShipID(...)`. The hub ID in these markers cannot contain `:`. Operations keep their
-preset order, including on mainline routes without customer stops. For a shipment with explicit
+preset order in the initial plan, including on mainline routes without customer stops. For a shipment with explicit
 operations, both customer endpoints must be on different preset routes and every handoff must
 have one unload and one load at the same hub on different routes. The planner does not infer
 missing operations for that shipment.
@@ -303,8 +304,31 @@ xfvrp.getParameters().setPredefinedSolutionString("""
 
 For a fully specified transfer chain in a preset with assignments, XFVRP checks the actual legs;
 the same vehicle type does not also need to be able to deliver the shipment directly. Transfer
-presets without assignments still require one depot and one vehicle type. All transfer presets
-require no optimizer or `NONE` for now.
+presets without assignments still require one depot and one vehicle type. They cannot be combined
+with explicit classical optimizers.
+
+#### PDP shipment search
+
+```java
+xfvrp.getParameters().setWithPDP(true);
+xfvrp.addOptType(XFVRPOptTypes.PDP_SHIPMENT_MOVE);
+```
+
+`PDP_SHIPMENT_MOVE` requires one depot and one vehicle type. It runs only when there is a
+`TRANSSHIPMENT` hub and can create, change, or remove transfers with or without a preset. It
+enumerates both whole-shipment and single-endpoint moves in the existing route slots. Moves with
+a positive gain in the existing optimization metric are tried in descending gain order. The first
+move that improves the full evaluation and satisfies the route, fleet, and hub constraints is
+accepted. Coupled tours are kept together in the report. This is a single pass, not an iterative
+optimizer, and does not use route splitting.
+
+The pass checks `setMaxRunningTimeInSec(...)` between the two neighborhood searches and before
+each candidate evaluation. It does not interrupt an enumeration already in progress, so the time
+limit can be exceeded. If time runs out before a candidate is tried, the current plan is kept.
+With no optimizer selected, or with only `XFVRPOptTypes.NONE`, this pass does not run.
+`PDP_RELOCATE2` and `PDP_ILS` can run before this pass on an independent plan. If the selected
+pass can introduce transfers, the input check rejects an optimizer that cannot handle coupled
+plans appearing after it. The check runs before XFVRP reads the travel metric.
 
 ### Compartment Types
 

@@ -14,7 +14,7 @@ import java.util.Arrays;
  */
 
 /** Reusable index of the selected shipment's legs. A valid chain visits each tour at most once. */
-final class PDPShipmentChainService {
+final class PDPTransShipmentChainService {
 
     private static final int ROUTE = 0, LOAD = 1, UNLOAD = 2, DISCARD = 3, LEG_SIZE = 4;
     private int[] legs = new int[LEG_SIZE * 4];
@@ -53,22 +53,31 @@ final class PDPShipmentChainService {
 
     /** Follows handoffs from the moved end, marking preceding legs for removal if the target is reached. */
     int follow(Node[][] routes, int srcLeg, int target, boolean pickup) {
+        var leg = srcLeg;
+        while (route(leg) != target) {
+            var next = nextHandoff(routes, leg, pickup);
+            if (next < 0) {
+                break;
+            }
+            legs[leg + DISCARD] = 1;
+            leg = next;
+        }
+        return leg;
+    }
+
+    /** Returns the leg reached by the handoff, or -1 at the customer end of the chain. */
+    int nextHandoff(Node[][] routes, int leg, boolean pickup) {
         var edge = UNLOAD;
         var match = LOAD;
         if (!pickup) {
             edge = LOAD;
             match = UNLOAD;
         }
-        var leg = srcLeg;
-        while (route(leg) != target) {
-            var key = routes[route(leg)][legs[leg + edge]].getTransferId();
-            if (key == null) {
-                break;
-            }
-            legs[leg + DISCARD] = 1;
-            leg = matchingLeg(routes, key, match);
+        var key = routes[route(leg)][legs[leg + edge]].getTransferId();
+        if (key == null) {
+            return -1;
         }
-        return leg;
+        return matchingLeg(routes, key, match);
     }
 
     private int matchingLeg(Node[][] routes, String key, int match) {

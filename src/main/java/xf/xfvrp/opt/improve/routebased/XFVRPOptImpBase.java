@@ -191,15 +191,15 @@ public abstract class XFVRPOptImpBase extends XFVRPOptBase {
             float[] val = improvingSteps.remove();
 
             var change = change(solution, val);
-            var slots = change.routeIndices();
-            if (slots.length == 0) {
+            var changedRoutes = change.routeIndices();
+            if (changedRoutes.length == 0) {
                 continue;
             }
-            Quality result = check(solution, slots);
+            Quality result = check(solution, changedRoutes);
             if (isImprovement(result, bestResult, (int) val[7])) {
                 solution.fixateQualities();
 
-                searchCache.invalidateRoutes(slots);
+                searchCache.invalidateRoutes(changedRoutes);
 
                 return result;
             }

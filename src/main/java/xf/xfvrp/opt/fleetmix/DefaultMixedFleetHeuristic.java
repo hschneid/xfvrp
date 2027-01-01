@@ -58,6 +58,13 @@ public class DefaultMixedFleetHeuristic extends MixedFleetHeuristicBase implemen
             // Optimize all nodes with current vehicle type
             Solution solution = routePlanningFunction.apply(new RoutingDataBag(unplannedNodes.toArray(new Node[0]), compartmentTypes, veh));
 
+            // Optimization can introduce transfers; joint tours cannot go through the individual route selector.
+            if (solution.hasTransfers()) {
+                vehicleSolutions.add(solution);
+                unplannedNodes = getUnusedNodes(solution, unplannedNodes);
+                break;
+            }
+
             // Point out best routes for this vehicle type
             List<RouteReport> bestRoutes = getSelector().getBestRoutes(veh, getReportBuilder().getReport(solution));
 

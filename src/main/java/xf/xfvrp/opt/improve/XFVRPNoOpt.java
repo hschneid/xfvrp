@@ -21,6 +21,11 @@ import xf.xfvrp.opt.XFVRPOptBase;
 public class XFVRPNoOpt extends XFVRPOptBase {
 
     @Override
+    public boolean supportsJointPlans() {
+        return true;
+    }
+
+    @Override
     public Solution execute(Solution solution) throws XFVRPException {
         return solution;
     }

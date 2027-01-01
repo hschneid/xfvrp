@@ -264,6 +264,119 @@ class HubSpec extends Specification {
         transfers[0].transferId == transfers[1].transferId
     }
 
+    def "Finds a better transfer without a preset after rejecting the cheaper hub (#fleet)"() {
+        given:
+        def vrp = shipmentMoveInput()
+        vrp.addOptType(XFVRPOptTypes.PDP_SHIPMENT_MOVE)
+        vrp.parameters.setRouteSplitting(true)
+        if (fleet == 'in-turn fallback') {
+            def heuristic = new InTurnMixedFleetHeuristic()
+            heuristic.fallbackVehicleName = 'V'
+            vrp.mixedFleetHeuristic = heuristic
+        }
+        def direct = shipmentMoveInput()
+        direct.addOptType(XFVRPOptTypes.PDP_SHIPMENT_MOVE)
+        direct.parameters.setMaxRunningTimeInSec(0)
+        direct.executeRoutePlanning()
+
+        when:
+        vrp.executeRoutePlanning()
+        def routes = vrp.report.routes
+        def operations = routes.collectMany { it.events }.findAll { it.transferId != null }
+
+        then:
+        direct.report.routes.collect { it.events*.ID } == [['D', '+1', '-1', 'D']]
+        direct.report.routes*.summary*.distance.sum() == 32
+        routes.collect { it.events*.ID } as Set == [['D', '+1', 'Good', 'D'], ['D', 'Good', '-1', 'D']] as Set
+        routes*.summary*.distance.sum() == 14
+        operations.size() == 2
+        operations*.transferId.unique().size() == 1
+        operations*.loadType as Set == [LoadType.PICKUP, LoadType.DELIVERY] as Set
+        def unload = operations.find { it.loadType == LoadType.DELIVERY }
+        def load = operations.find { it.loadType == LoadType.PICKUP }
+        load.serviceStart >= unload.departure + 2
+
+        where:
+        fleet << ['default', 'in-turn fallback']
+    }
+
+    def "Keeps classical planning when #reason"() {
+        given:
+        def vrp = shipmentMoveInput(withHubs)
+        vrp.addOptType(optimizer)
+
+        when:
+        vrp.executeRoutePlanning()
+
+        then:
+        vrp.report.routes.collect { it.events*.ID } == [['D', '+1', '-1', 'D']]
+
+        where:
+        reason                      | withHubs | optimizer
+        'there is no transfer hub'  | false    | XFVRPOptTypes.PDP_SHIPMENT_MOVE
+        'no optimizer was selected' | true     | null
+        'NONE was selected'         | true     | XFVRPOptTypes.NONE
+    }
+
+    def "Allows a classical optimizer after a shipment pass that cannot create transfers"() {
+        given:
+        def vrp = shipmentMoveInput(withHubs)
+        vrp.parameters.setMaxRunningTimeInSec(seconds)
+        vrp.addOptType(XFVRPOptTypes.PDP_SHIPMENT_MOVE)
+        vrp.addOptType(XFVRPOptTypes.PDP_RELOCATE2)
+
+        when:
+        vrp.executeRoutePlanning()
+
+        then:
+        vrp.report.routes.collect { it.events*.ID } == [['D', '+1', '-1', 'D']]
+
+        where:
+        withHubs | seconds
+        false    | Long.MAX_VALUE
+        true     | 0L
+    }
+
+    private static Metric unreadableMetric() {
+        return new EucledianMetric() {
+            @Override
+            float[] getDistanceAndTime(Node from, Node to, Vehicle vehicle) {
+                throw new AssertionError('Metric must not be read for unsupported optimizer input')
+            }
+        }
+    }
+
+    private static XFVRP shipmentMoveInput(boolean withHubs = true) {
+        def vrp = new XFVRP()
+        vrp.parameters.setWithPDP(true)
+        vrp.addDepot().setExternID('D')
+        vrp.addVehicle().setName('V').setCapacity([3] as float[]).setCount(2)
+        vrp.addCustomer().setExternID('+1').setShipID('1').setLoadType(LoadType.PICKUP).setDemand(1)
+        vrp.addCustomer().setExternID('-1').setShipID('1').setLoadType(LoadType.DELIVERY).setDemand(-1)
+        if (withHubs) {
+            vrp.addHub().setExternID('Full').setHubType(HubType.TRANSSHIPMENT).setStorageCapacity([0] as float[])
+                    .setTransferDelay(1)
+            vrp.addHub().setExternID('Good').setHubType(HubType.TRANSSHIPMENT).setStorageCapacity([3] as float[])
+                    .setTransferDelay(2)
+        }
+        vrp.setMetric(new EucledianMetric() {
+            @Override
+            float[] getDistanceAndTime(Node from, Node to, Vehicle vehicle) {
+                if (from.externID == to.externID) {
+                    return [0, 0] as float[]
+                }
+                if (from.externID == '+1' && to.externID == '-1') {
+                    return [30, 1] as float[]
+                }
+                if (from.externID == 'Good' || to.externID == 'Good') {
+                    return [3, 1] as float[]
+                }
+                return [1, 1] as float[]
+            }
+        })
+        return vrp
+    }
+
     def "Rejects an infeasible or unsupported transfer preset: #reason"() {
         given:
         def vrp = presetVrp(preset, ['1', '2'], options)

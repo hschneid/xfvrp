@@ -66,6 +66,19 @@ public abstract class MixedFleetHeuristicBase {
         return unusedNodes;
     }
 
+    /** Keeps dropped input nodes after a feasible coupled plan serves all of its model customers. */
+    protected List<Node> getUnusedNodes(Solution solution, List<Node> input) {
+        var served = new HashSet<>(Arrays.asList(solution.getModel().getCustomerNodes()));
+        var remaining = new ArrayList<Node>();
+        for (var node : input) {
+            if (!served.contains(node)) {
+                // Subsequent models reindex their input; the coupled plan retains the original sites.
+                remaining.add(node.copy());
+            }
+        }
+        return remaining;
+    }
+
     /**
      * This method transforms an optimization result (report) into an input for new optimization
      */

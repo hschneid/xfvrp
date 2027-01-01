@@ -60,6 +60,23 @@ public class XFPDPMoveUtil {
         }
     }
 
+    public static ChangedRoutes fullShipmentMove(Solution solution, float[] values) {
+        return fullShipmentMove(solution,
+                new float[]{
+                        values[1],  // srcPickRouteIdx
+                        values[3],  // dstPickRouteIdx
+                        values[4],  // dstDeliRouteIdx
+                        values[5],  // srcPickPos
+                        values[6],  // dstPickPos
+                        values[7],  // dstDeliPos
+                        values[8],  // dstPickHubPos
+                        values[9],  // dstDeliHubPos
+                        values[10]  // hubIdx
+                },
+                new ShipmentMoveWorkspace());
+    }
+
+
     /**
      * Moves one customer endpoint of a routed shipment. The move contains
      * {@code [srcRouteIdx, dstRouteIdx, srcPos, dstPos, newRouteHubPos, oldRouteHubPos, hubIdx]}.
@@ -108,7 +125,7 @@ public class XFPDPMoveUtil {
         if (!work.movesPickup) {
             step = -1;
         }
-        work.pairedPos = PDPShipmentChainService.findStop(source, endpoint.getShipmentIdx(), work.srcPos + step, step);
+        work.pairedPos = PDPTransShipmentChainService.findStop(source, endpoint.getShipmentIdx(), work.srcPos + step, step);
         if (work.pairedPos < 0) {
             throw new IllegalArgumentException("The selected endpoint does not have a paired stop on its route.");
         }
@@ -152,7 +169,7 @@ public class XFPDPMoveUtil {
     }
 
     /** Removes only the obsolete end. The target's surviving operation keeps its node and transfer ID. */
-    private static ChangedRoutes shortenChain(Solution solution, PDPShipmentChainService chain, int targetLeg, ShipmentMoveWorkspace work) {
+    private static ChangedRoutes shortenChain(Solution solution, PDPTransShipmentChainService chain, int targetLeg, ShipmentMoveWorkspace work) {
         var routes = solution.getRoutes();
         var obsolete = chain.load(targetLeg);
         var retained = chain.unload(targetLeg);
@@ -556,7 +573,7 @@ public class XFPDPMoveUtil {
         private int dstRoute, srcPos, dstPos, pairedPos;
         private boolean movesPickup;
         private Node pickup, delivery, hub, endpoint;
-        private PDPShipmentChainService chain;
+        private PDPTransShipmentChainService chain;
         // Each pair stores the slot index and the end of its range in the removal buffer.
         private int[] slots = new int[8];
         private int[] removals = new int[8];
@@ -589,9 +606,9 @@ public class XFPDPMoveUtil {
             replacements[slotCount - 1] = route;
         }
 
-        private PDPShipmentChainService chain() {
+        private PDPTransShipmentChainService chain() {
             if (chain == null) {
-                chain = new PDPShipmentChainService();
+                chain = new PDPTransShipmentChainService();
             }
             return chain;
         }

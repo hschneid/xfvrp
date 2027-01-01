@@ -84,6 +84,11 @@ public class InTurnMixedFleetHeuristic extends MixedFleetHeuristicBase implement
         // Optimize all nodes with current vehicle type
         Solution solution = routePlanningFunction.apply(new RoutingDataBag(unplannedNodes.toArray(new Node[0]), compartmentTypes, instance));
 
+        if (solution.hasTransfers()) {
+            vehicleSolutions.add(solution);
+            return getUnusedNodes(solution, unplannedNodes);
+        }
+
         // Point out best routes for this vehicle type
         InTurnMixedFleetSelector selector = getSelector();
         selector.setNumberOfRoutes(instance.getNbrOfAvailableVehicles());

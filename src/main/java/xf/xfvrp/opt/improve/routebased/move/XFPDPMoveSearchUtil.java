@@ -30,12 +30,6 @@ public class XFPDPMoveSearchUtil {
         }
     }
 
-    /**
-     * Searches improving PDP move steps from srcRtIdx to dstRtIdx (one direction).
-     */
-    public static void searchDirectedRoutePair(Solution solution, Queue<float[]> improvingSteps, int srcRtIdx, int dstRtIdx) {
-        searchDirectedRoutePair(new RouteSearchContext(solution), improvingSteps, srcRtIdx, dstRtIdx);
-    }
 
     public static void searchDirectedRoutePair(RouteSearchContext context, Queue<float[]> improvingSteps, int srcRtIdx, int dstRtIdx) {
         Node[][] routes = context.getRoutes();
@@ -95,7 +89,7 @@ public class XFPDPMoveSearchUtil {
         XFVRPModel model = solution.getModel();
         float val = 0;
 
-        // Einfache Opteration:
+        // Einfache Operation:
         // Schiebe eine Sendung (P & D) nach rechts. Es wird immer nach einem
         // Zielpunkt eingef�gt. Daher soll srcA ungleich (dstA & dstA - 1) sein UND srcB ungleich (dstB & dstB - 1).
         // Da B immer nach A sein muss, muss dstB gr��er dstA sein.

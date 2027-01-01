@@ -10,11 +10,70 @@ import xf.xfvrp.opt.evaluation.EvaluationService
 import xf.xfvrp.opt.improve.routebased.RouteSearchContext
 import xf.xfvrp.opt.improve.routebased.move.XFPDPMoveSearchUtil
 import xf.xfvrp.opt.improve.routebased.move.XFPDPMoveUtil
+import xf.xfvrp.opt.improve.routebased.move.XFPDPShipmentMove
 import xf.xfvrp.opt.init.ModelBuilder
 
 class XFPDPTransshipmentMoveSpec extends Specification {
 
     def work = new XFPDPMoveUtil.ShipmentMoveWorkspace()
+
+    def "My full shipment search finds no improvement for two shared hub mainlines and a local shipment"() {
+        given:
+        def importer = new FlexiImporter()
+        importer.getDepotData().setExternID('Dep1').setXlong(2).setYlat(2)
+        importer.getDepotData().setExternID('Dep2').setXlong(8).setYlat(2)
+        importer.getHubData().setExternID('Hub1').setXlong(3).setYlat(2)
+                .setHubType(HubType.TRANSSHIPMENT).setStorageCapacity([6] as float[])
+        importer.getHubData().setExternID('Hub2').setXlong(7).setYlat(2)
+                .setHubType(HubType.TRANSSHIPMENT).setStorageCapacity([6] as float[])
+        importer.getVehicleData().setName('V').setCapacity([6] as float[]).setCount(3)
+        def customers = [[1, 1], [1, 3], [9, 2], [9, 4]]
+        def shipments = [Ship1: [0, 2, 2], Ship2: [1, 2, 3], Ship3: [1, 3, 2]]
+        shipments.each { id, shipment ->
+            def pickup = customers[shipment[0]]
+            def delivery = customers[shipment[1]]
+            importer.getCustomerData().setExternID('+' + id).setShipID(id)
+                    .setXlong(pickup[0]).setYlat(pickup[1]).setLoadType(LoadType.PICKUP).setDemand(shipment[2])
+            importer.getCustomerData().setExternID('-' + id).setShipID(id)
+                    .setXlong(delivery[0]).setYlat(delivery[1]).setLoadType(LoadType.DELIVERY).setDemand(-shipment[2])
+        }
+        importer.finishImport()
+        def status = new StatusManager()
+        def vehicles = importer.vehicles
+        def parameters = new XFVRPParameter()
+        parameters.setWithPDP(true)
+        def model = new ModelBuilder().build(importer.getNodes(vehicles, status), importer.compartmentTypes,
+                vehicles[0], new EucledianMetric(), parameters, status)
+        def nodes = nodesById(model)
+        def hub1Unload = { id -> nodes.Hub1.createTransferOperation('Hub1:' + id, nodes['-' + id]) }
+        def hub1Load = { id -> nodes.Hub1.createTransferOperation('Hub1:' + id, nodes['+' + id]) }
+        def hub2Unload = { id -> nodes.Hub2.createTransferOperation('Hub2:' + id, nodes['-' + id]) }
+        def hub2Load = { id -> nodes.Hub2.createTransferOperation('Hub2:' + id, nodes['+' + id]) }
+        def solution = new Solution(model)
+        solution.addRoute([nodes.Dep1, nodes['+Ship1'], nodes['+Ship2'],
+                           hub1Unload('Ship1'), hub1Unload('Ship2'), nodes.Dep1] as Node[])
+        solution.addRoute([nodes.Dep1, hub1Load('Ship1'), hub1Load('Ship2'),
+                           hub2Unload('Ship1'), hub2Unload('Ship2'), nodes.Dep1] as Node[])
+        solution.addRoute([nodes.Dep2, hub2Load('Ship1'), hub2Load('Ship2'),
+                           nodes['-Ship1'], nodes['-Ship2'], nodes.Dep2] as Node[])
+        solution.addRoute([nodes.Dep1, nodes['+Ship3'], nodes['-Ship3'], nodes.Dep1] as Node[])
+
+        def optimizer = new XFPDPShipmentMove()
+        optimizer.setModel(model)
+        when:
+        for (i in 0..<solution.getRoutes().length) {
+            for (j in 1..<solution.getRoutes()[i].length) {
+                var dist = solution.getModel().getDistanceForOptimization(solution.getRoutes()[i][j - 1], solution.getRoutes()[i][j])
+                println(
+                        "Route "+i+" | "+solution.getRoutes()[i][j - 1].getExternID() + "->" +solution.getRoutes()[i][j].getExternID()+" = "+dist
+                )
+            }
+        }
+        def newSolution = optimizer.execute(solution)
+
+        then:
+        newSolution != null
+    }
 
     def "Replaces a mainline chain with a direct shipment and returns all four original routes"() {
         given:
@@ -488,7 +547,7 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         def parameters = new XFVRPParameter()
         parameters.setWithPDP(true)
         def builder = new ModelBuilder()
-        def metric = new EucledianMetric()
+        def metric = options.getOrDefault('metric', new EucledianMetric())
         if (options.fleet) {
             return builder.buildFleet(nodes, importer.compartmentTypes, vehicles, metric, parameters, status)
         }

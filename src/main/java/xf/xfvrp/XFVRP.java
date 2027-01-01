@@ -14,7 +14,6 @@ import xf.xfvrp.opt.XFVRPOptType;
 import xf.xfvrp.opt.fleetmix.DefaultMixedFleetHeuristic;
 import xf.xfvrp.opt.fleetmix.IMixedFleetHeuristic;
 import xf.xfvrp.opt.fleetmix.IMixedFleetHeuristic.RoutePlanningFunction;
-import xf.xfvrp.opt.improve.XFVRPNoOpt;
 import xf.xfvrp.opt.init.ModelBuilder;
 import xf.xfvrp.opt.init.precheck.CheckedPreset;
 import xf.xfvrp.opt.init.precheck.CheckedPreset.Scope;
@@ -72,9 +71,14 @@ public class XFVRP extends XFVRPData {
 
 		vehicleSolutionList.clear();
 		lastModel = null;
-		var optimize = optList.stream().anyMatch(opt -> !(opt instanceof XFVRPNoOpt));
-		var input = new PreCheckService().readAndCheck(importer, parameters, metric, optimize, statusManager);
-		vehicleSolutionList.addAll(planRoutes(input));
+
+		// Convert and check input
+		var input = new PreCheckService().readAndCheck(importer, parameters, metric, optList, statusManager);
+
+		// Optimize
+		var vehicleSolutions = planRoutes(input);
+
+		vehicleSolutionList.addAll(vehicleSolutions);
 
 		statusManager.fireMessage(StatusCode.FINISHED, "XFVRP finished successfully.");
 	}
@@ -123,10 +127,8 @@ public class XFVRP extends XFVRPData {
 
 	private Solution buildAndOptimize(XFVRPModel model, CheckedPreset preset) {
 		var solution = new InitialSolutionBuilder().build(model, statusManager, preset);
-		// VRP optimizations, if initiated solution has appropriate length
-		if (!model.hasFleet() && solution.isValid()) {
-			solution = optimize(solution, model);
-			NormalizeSolutionService.normalizeRoute(solution);
+		if (solution.isValid()) {
+			solution = NormalizeSolutionService.normalizeRoute(optimize(solution, model));
 		}
 		lastModel = model;
 		return solution;
@@ -141,7 +143,7 @@ public class XFVRP extends XFVRPData {
 		for (var optimizer : optList) {
 			statusManager.fireMessage(StatusCode.RUNNING, "Optimization for algorithm " + optimizer.getClass().getSimpleName() + " started.");
 			try {
-				if (parameters.isRouteSplittingAllowed() && optimizer.isSplittable) {
+				if (parameters.isRouteSplittingAllowed() && optimizer.isSplittable && !model.hasFleet() && !solution.hasTransfers()) {
 					solution = splitter.execute(solution, model, statusManager, optimizer);
 				} else {
 					solution = optimizer.execute(solution, model, statusManager);

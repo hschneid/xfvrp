@@ -95,7 +95,11 @@ public class FlexiImporter {
 		PresetBlacklistedNodeConverter.convert(nodes, customerList);
 		PresetDepotConverter.convert(nodes, customerList, statusManager);
 		ShipmentConverter.convert(nodes, customerList);
-		
+
+		for (int i = 0; i < nodes.length; i++) {
+			nodes[i].setIdx(i);
+		}
+
 		return nodes;
 	}
 

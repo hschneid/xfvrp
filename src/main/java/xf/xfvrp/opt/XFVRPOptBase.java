@@ -1,9 +1,6 @@
 package xf.xfvrp.opt;
 
-import xf.xfvrp.base.Node;
-import xf.xfvrp.base.Quality;
-import xf.xfvrp.base.XFVRPBase;
-import xf.xfvrp.base.XFVRPModel;
+import xf.xfvrp.base.*;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.opt.evaluation.EvaluationService;
 
@@ -34,6 +31,20 @@ public abstract class XFVRPOptBase extends XFVRPBase<XFVRPModel> {
     protected Random rand = new Random(1234);
     protected EvaluationService evaluationService = new EvaluationService();
 
+    /** Checks optimizer-specific restrictions on the complete input before models or metrics are built. */
+    public void checkInput(Node[] nodes, Vehicle[] vehicles, XFVRPParameter parameter) {
+    }
+
+    /** Reports whether the optimizer accepts fleet-bound routes and coupled plans. */
+    public boolean supportsJointPlans() {
+        return false;
+    }
+
+    /** Reports whether the optimizer may create a joint plan from an independent plan for this input. */
+    public boolean mayProduceJointPlan(Node[] nodes, XFVRPParameter parameter) {
+        return false;
+    }
+
     /**
      * Inverts the node sequence in the range
      * from start to end, both inclusive.
@@ -62,6 +73,13 @@ public abstract class XFVRPOptBase extends XFVRPBase<XFVRPModel> {
 
     /** Evaluates the listed changed independent routes. */
     public Quality check(Solution solution, int... routeIndices) throws XFVRPException {
+        // With transfers, we currently have no fast evaluation. All routes must be evaluated.
+        if(solution.hasTransfers()) {
+            for (int routeIdx : routeIndices) {
+                solution.invalidateRouteQuality(routeIdx);
+            }
+            return evaluationService.check(solution);
+        }
         return evaluationService.check(solution, routeIndices);
     }
 

@@ -158,9 +158,18 @@ public class XFVRPModel {
 		return metrics[type.getIdx()];
 	}
 
-	/** Returns the customer nodes, excluding depots and all hub roles. */
+	/**
+	 * Returns the customer nodes, excluding depots and all hub roles.
+	 **/
 	public Node[] getCustomerNodes() {
 		return Arrays.copyOfRange(nodes, nbrOfDepots + nbrOfHubs, nodes.length);
+	}
+
+	/**
+	 * Returns the customer nodes, excluding depots and all hub roles.
+	 **/
+	public Node[] getHubs() {
+		return Arrays.copyOfRange(nodes, nbrOfDepots, nbrOfDepots + nbrOfHubs);
 	}
 
 	/**

@@ -33,12 +33,17 @@ public class EvaluationService {
      */
     public Quality check(Solution solution) throws XFVRPException {
         if (solution.hasTransfers()) {
-            if (!evaluateTransferPlan(solution, false).isFeasible()) {
+            // Extended evaluation because of interdependencies between routes (time windows, capacity, etc.)
+            // Qualities per route are updated in solution
+            var evaluationResult = evaluateTransferPlan(solution, false);
+            if (!evaluationResult.isFeasible()) {
                 var q = new Quality();
                 q.addPenalty(1, Quality.PENALTY_REASON_TRANSFER);
                 return q;
             }
         } else {
+            // Classic evaluation with route by route
+            // Qualities per route are updated in solution
             checkRoutes(solution, contextBuilder.build(solution.getModel()));
         }
         return new Quality(solution.getQuality());
@@ -93,16 +98,6 @@ public class EvaluationService {
         if (solution.hasTransfers()) {
             throw new UnsupportedOperationException("Transfer plans require full evaluation.");
         }
-    }
-
-    /** Ascending slot lists bypass this check; small unordered moves do not need a set. */
-    private static boolean alreadyListed(int[] indices, int pos) {
-        for (int i = 0; i < pos; i++) {
-            if (indices[i] == indices[pos]) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private void checkChangedRoute(int routeIdx, Solution solution, Context context) {

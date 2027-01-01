@@ -11,6 +11,7 @@ import xf.xfvrp.base.fleximport.FlexiImporter;
 import xf.xfvrp.base.metric.Metric;
 import xf.xfvrp.base.monitor.StatusCode;
 import xf.xfvrp.base.monitor.StatusManager;
+import xf.xfvrp.opt.XFVRPOptBase;
 import xf.xfvrp.opt.init.precheck.CheckedPreset.Scope;
 import xf.xfvrp.opt.init.precheck.pdp.PDPPreCheckService;
 import xf.xfvrp.opt.init.precheck.vrp.VRPPreCheckService;
@@ -30,47 +31,81 @@ import java.util.stream.Collectors;
 public class PreCheckService {
 
     /** Reads and validates the input once, before any model can query the metric. */
-    public Input readAndCheck(FlexiImporter importer, XFVRPParameter parameter, Metric metric, boolean optimize,
+    public Input readAndCheck(FlexiImporter importer, XFVRPParameter parameter, Metric metric, List<XFVRPOptBase> optimizers,
                               StatusManager status) {
         importer.finishImport();
         if (importer.getDepotList().isEmpty()) {
             throw abort("No depot is given.", status);
         }
-        var vehicles = importer.getVehicles();
-        if (vehicles.length == 0) {
-            throw abort("No vehicle information are present.", status);
-        }
-        checkVehicleIds(vehicles);
 
-        var nodes = importer.getNodes(vehicles, status);
-        checkExternId(nodes);
-        // Preset transfer operations use the same indices as their physical hubs. Preset inputs keep all sites.
-        for (int i = 0; i < nodes.length; i++) {
-            nodes[i].setIdx(i);
-        }
+        var vehicles = checkVehicles(importer, status);
+        var nodes = checkNodes(importer, vehicles, status);
+
         var preset = new PresetPreCheck().check(parameter, nodes, vehicles);
-        if (preset != null) {
-            checkPresetScope(preset, nodes, vehicles, optimize);
-        }
+        checkOptimizers(preset, nodes, vehicles, parameter, optimizers);
         if (metric == null) {
             throw abort("No travel metric is given.", status);
         }
         return new Input(nodes, importer.getCompartmentTypes(), vehicles, preset);
     }
 
-    private void checkPresetScope(CheckedPreset preset, Node[] nodes, Vehicle[] vehicles, boolean optimize) {
-        if (preset.scope() == Scope.FLEET_PLAN) {
-            if (optimize) {
-                throw invalid("A preset with route assignments requires no optimizer or XFVRPOptTypes.NONE.");
+    private Node[] checkNodes(FlexiImporter importer, Vehicle[] vehicles, StatusManager status) {
+        var nodes = importer.getNodes(vehicles, status);
+
+        // Check extern id and re-index all nodes
+        for (Node node : nodes) {
+            if (node.getExternID() == null) {
+                throw invalid("A site is missing its external ID.");
             }
-        } else if (preset.hasTransfers()) {
+        }
+        // Check duplicates
+        var externIdsWithMultipleOccurences = Arrays
+                .stream(nodes)
+                .collect(Collectors.groupingBy(Node::getExternID))
+                .values().stream()
+                // Check, that there more nodes per ID
+                .filter(nodesPerId -> nodesPerId.size() > 1)
+                .map(nodesPerId -> nodesPerId.getFirst().getExternID())
+                .collect(Collectors.toList());
+        if (!externIdsWithMultipleOccurences.isEmpty()) {
+            throw new XFVRPException(
+                    XFVRPExceptionType.ILLEGAL_INPUT, String.format("External id's of nodes are not unique and cause irregular behaviour: %s", String.join(", ", externIdsWithMultipleOccurences))
+            );
+        }
+
+        return nodes;
+    }
+
+    private void checkOptimizers(CheckedPreset preset, Node[] nodes, Vehicle[] vehicles, XFVRPParameter parameter,
+                                 List<XFVRPOptBase> optimizers) {
+        var jointSource = jointPresetSource(preset, nodes, vehicles);
+        for (var optimizer : optimizers) {
+            if (jointSource != null && !optimizer.supportsJointPlans()) {
+                throw invalid("Optimizer " + optimizer.getClass().getSimpleName()
+                        + " does not support joint route plans from " + jointSource
+                        + ". Use a joint-plan optimizer or XFVRPOptTypes.NONE.");
+            }
+            optimizer.checkInput(nodes, vehicles, parameter);
+            if (jointSource == null && optimizer.mayProduceJointPlan(nodes, parameter)) {
+                jointSource = "the preceding optimizer " + optimizer.getClass().getSimpleName();
+            }
+        }
+    }
+
+    private String jointPresetSource(CheckedPreset preset, Node[] nodes, Vehicle[] vehicles) {
+        if (preset == null) {
+            return null;
+        }
+        if (preset.scope() == Scope.FLEET_PLAN) {
+            return "a preset with route assignments";
+        }
+        if (preset.hasTransfers()) {
             if (vehicles.length != 1 || Arrays.stream(nodes).filter(node -> node.getSiteType() == SiteType.DEPOT).count() != 1) {
                 throw invalid("A transfer preset requires one depot and one vehicle type.");
             }
-            if (optimize) {
-                throw invalid("A transfer preset requires no optimizer or XFVRPOptTypes.NONE.");
-            }
+            return "a transfer preset";
         }
+        return null;
     }
 
     private static XFVRPException abort(String message, StatusManager status) {
@@ -86,7 +121,12 @@ public class PreCheckService {
     public record Input(Node[] nodes, CompartmentType[] compartments, Vehicle[] vehicles, CheckedPreset preset) {}
 
     /** Checks imported vehicle IDs once, before any vehicle-specific planning or conversion. */
-    public void checkVehicleIds(Vehicle[] vehicles) {
+    public Vehicle[] checkVehicles(FlexiImporter importer, StatusManager status) {
+        var vehicles = importer.getVehicles();
+        if (vehicles.length == 0) {
+            throw abort("No vehicle information are present.", status);
+        }
+
         var ids = new HashSet<String>();
         for (var vehicle : vehicles) {
             if (!ids.add(vehicle.getName())) {
@@ -94,13 +134,8 @@ public class PreCheckService {
                         "Duplicate vehicle ID '" + vehicle.getName() + "'.");
             }
         }
-    }
 
-    /** Checks node IDs and selects the nodes of a single vehicle run for callers without prepared input. */
-    public Node[] precheck(Node[] nodes, Vehicle vehicle, XFVRPParameter parameter) throws XFVRPException {
-        checkExternId(nodes);
-
-        return selectForVehicle(nodes, vehicle, parameter.isWithPDP(), parameter.getPredefinedSolutionString() != null);
+        return vehicles;
     }
 
     /** Selects the remaining nodes for a single type after the global input checks. */
@@ -114,32 +149,5 @@ public class PreCheckService {
         }
 
         return new VRPPreCheckService().precheck(nodes, vehicle);
-    }
-
-    /**
-     * External Id's must be unique for each node.
-     */
-    private void checkExternId(Node[] nodes) throws XFVRPException {
-        for (var node : nodes) {
-            if (node.getExternID() == null) {
-                throw invalid("A site is missing its external ID.");
-            }
-        }
-        List<String> externIdsWithMultipleOccurences = Arrays
-                .stream(nodes)
-                .collect(Collectors.groupingBy(Node::getExternID))
-                .values().stream()
-                // Check, that there more nodes per ID
-                .filter(nodesPerId -> nodesPerId.size() > 1)
-                .map(nodesPerId -> nodesPerId.get(0).getExternID())
-                .collect(Collectors.toList());
-
-        if (externIdsWithMultipleOccurences.size() == 0)
-            return;
-
-        throw new XFVRPException(
-                XFVRPExceptionType.ILLEGAL_INPUT, String.format("External id's of nodes are not unique and cause irregular behaviour: %s", String.join(", ", externIdsWithMultipleOccurences))
-        );
-
     }
 }
