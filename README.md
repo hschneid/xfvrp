@@ -255,21 +255,18 @@ at either edge of its stop list and must agree with the head and any other depot
 `[D1|VAN](A,D2)` and `[D1|VAN](A,D1,B)` are invalid. Different tours can start at different depots.
 If the head leaves the depot open, the planner uses an edge depot or the mode's default depot choice.
 
-For a preset with assignments, XFVRP plans the full fleet together instead of applying a mixed-fleet
-route selector. The planner reserves all explicitly named vehicles first. It then
-assigns the remaining preset tours, followed by tours for stops not covered by the preset, to the
-first suitable type with availability. It does not search for alternative fleet combinations.
-The plan is checked as a whole; an infeasible preset raises an input error, not a partial report.
-Presets initialize the plan; their stop order and assignments are not constraints on customers in
-later optimization. Presets with assignments require an optimizer that supports joint plans, such
-as `PDP_SHIPMENT_MOVE` for eligible PDP inputs, or no optimization.
+Presets initialize the plan; they do not select a fleet heuristic. In greedy fleet planning, each
+vehicle type initializes only its eligible remaining orders and matching preset blocks. There is
+no global reservation ahead of earlier types, so valid orders can remain unplanned. Joint fleet
+planning preserves explicit vehicle assignments and assigns free tours to the first suitable type
+with remaining availability. An infeasible coupled preset is an input error. Optimizers may change
+the initialized order; the vehicle and depot bound to an existing route start remain unchanged.
 
 #### PDP transfers
 
 With the pickup `+1`, the delivery `-1`, and the transshipment hub `HA` already configured:
 
 ```java
-xfvrp.getParameters().setWithPDP(true);
 xfvrp.getParameters().setPredefinedSolutionString("{(+1,HA),(HA,-1)}");
 xfvrp.addOptType(XFVRPOptTypes.NONE);
 ```
@@ -304,31 +301,27 @@ xfvrp.getParameters().setPredefinedSolutionString("""
 
 For a fully specified transfer chain in a preset with assignments, XFVRP checks the actual legs;
 the same vehicle type does not also need to be able to deliver the shipment directly. Transfer
-presets without assignments still require one depot and one vehicle type. They cannot be combined
-with explicit classical optimizers.
+presets without assignments can also use the shared fleet path. Inputs with PDP shipments and
+transshipment points require all selected optimizers to support transfers.
 
 #### PDP shipment search
 
 ```java
-xfvrp.getParameters().setWithPDP(true);
 xfvrp.addOptType(XFVRPOptTypes.PDP_SHIPMENT_MOVE);
 ```
 
-`PDP_SHIPMENT_MOVE` requires one depot and one vehicle type. It runs only when there is a
-`TRANSSHIPMENT` hub and can create, change, or remove transfers with or without a preset. It
-enumerates both whole-shipment and single-endpoint moves in the existing route slots. Moves with
+`PDP_SHIPMENT_MOVE` supports single-type PDP and transshipments, but not heterogeneous-fleet
+optimization. It searches whole-shipment moves in the existing route slots. Moves with
 a positive gain in the existing optimization metric are tried in descending gain order. The first
 move that improves the full evaluation and satisfies the route, fleet, and hub constraints is
-accepted. Coupled tours are kept together in the report. This is a single pass, not an iterative
-optimizer, and does not use route splitting.
+accepted. Coupled tours are kept together in the report. The optimizer uses the ordinary local-search
+loop; transfer inputs do not use route splitting.
 
-The pass checks `setMaxRunningTimeInSec(...)` between the two neighborhood searches and before
-each candidate evaluation. It does not interrupt an enumeration already in progress, so the time
-limit can be exceeded. If time runs out before a candidate is tried, the current plan is kept.
+The optimizer checks `setMaxRunningTimeInSec(...)` between search iterations; an enumeration
+already in progress is not interrupted, so the time limit can be exceeded.
 With no optimizer selected, or with only `XFVRPOptTypes.NONE`, this pass does not run.
-`PDP_RELOCATE2` and `PDP_ILS` can run before this pass on an independent plan. If the selected
-pass can introduce transfers, the input check rejects an optimizer that cannot handle coupled
-plans appearing after it. The check runs before XFVRP reads the travel metric.
+`PDP_RELOCATE2` and `PDP_ILS` remain available for classical PDP without transshipment points.
+The input check rejects incompatible optimizers before XFVRP reads the travel metric.
 
 ### Compartment Types
 
@@ -352,12 +345,45 @@ plans appearing after it. The check runs before XFVRP reads the travel metric.
 | `setUnloadingTimeAtDepot(boolean)` | `false` | Consider unloading time at depot |
 | `setNbrOfILSLoops(int)` | `50` | Number of ILS iterations |
 | `setMaxRunningTimeInSec(long)` | unlimited | Maximum running time for optimization |
-| `setWithPDP(boolean)` | `false` | Enable Pickup-and-Delivery mode |
+| `setWithPDP(boolean)` | deprecated | Retained for source compatibility; planning mode is inferred from customer ShipIDs |
+| `setForceHeterogeneousFleet(boolean)` | `false` | Force joint fleet planning, overriding automatic selection; no splitting |
 | `setPredefinedSolutionString(String)` | `null` | Route preset; optional assignments `{[depot\|vehicle](id,id,...),(id,...)}` |
 
-XFVRP uses `DefaultMixedFleetHeuristic` for ordinary fleet planning. The heuristic is owned by
-`XFVRP`, not by `XFVRPParameter`, and is not configurable through the current public API.
-Coupled presets bypass independent route selection so that their tours stay together.
+### Fleet planning
+
+`FleetOptimizationSelector` selects from checked input, not from presets:
+
+The selector returns `IMixedFleetHeuristic`. Only the concrete NoFleet, Default, and Heterogeneous
+heuristics implement this interface; each directly extends the single `MixedFleetHeuristicBase`,
+which exposes protected helpers only. The deprecated InTurn heuristic keeps its legacy helpers
+locally and does not depend on the shared base.
+
+| Input | Heuristic | Splitting |
+|---|---|---|
+| Force parameter enabled | `HeterogeneousFleetHeuristic` | Never |
+| One imported vehicle type | `NoFleetHeuristic` | Classical VRP/PDP only, if the optimizer supports it |
+| Multiple types, no transshipment points | `DefaultMixedFleetHeuristic` | Classical VRP/PDP only, if supported |
+| Multiple types with transshipment points | `HeterogeneousFleetHeuristic` | Never |
+
+`REPLENISH` hubs do not affect this selection. A vehicle type may have multiple available units.
+The default heuristic is greedy and retains its existing type priority and route ranking. Joint
+planning creates one shared, vehicle-bound model and a trivial initial plan; it does not perform a
+separate search over fleet combinations. All selected optimizers are executed once in order; an
+ILS optimizer performs its own internal iteration. `InTurnMixedFleetHeuristic` is deprecated and
+is not selected automatically.
+
+Customer ShipIDs enable PDP even if `setWithPDP(...)` was not called. Each nonblank ID must have
+exactly one pickup and one delivery with finite, opposite quantities in every compartment.
+Malformed shipments are input errors; valid but infeasible or unavailable orders can remain
+unplanned. Independent pickup/delivery customers without ShipIDs are VRPPD, not PDP. In a PDP
+input, customers without a shipment are excluded. Unplanned/excluded orders are reported in
+`report.getErrors()`, without artificial routes or an `INVALID` vehicle.
+
+Optimizer capabilities are declared by `supportsPDP`, `supportsTransshipments`, and
+`supportsHeterogeneousFleet`, alongside `isSplittable`. Every optimizer selected for a PDP input
+with transshipment points must support transfers, even if the initial plan is direct. The forced
+joint path requires heterogeneous-fleet support also for one type. `NONE` supports all paths;
+ordinary route optimizers are not implicitly made fleet-aware.
 
 ### Report
 

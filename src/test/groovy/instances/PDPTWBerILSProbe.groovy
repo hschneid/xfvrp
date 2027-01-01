@@ -61,7 +61,8 @@ class PDPTWBerILSProbe extends Specification {
     //@IgnoreIf({ env.XFVRP_PDPTW_DIAGNOSTICS != '1' })
     def "compare PDP-ILS perturbations on ber-n100-7"() {
         given:
-        XFVRP vrp = PDPTW.build(INSTANCE, TARGET_ROUTES)
+        // Compare perturbations on complete plans; the reference route count is not a hard availability limit.
+        XFVRP vrp = PDPTW.build(INSTANCE, Integer.MAX_VALUE)
         vrp.parameters.setNbrOfILSLoops(100)
         vrp.parameters.setPDPShawRemovalEnabled(shaw)
         vrp.addOptType(XFVRPOptTypes.PDP_ILS)
@@ -137,8 +138,8 @@ class PDPTWBerILSProbe extends Specification {
         def importer = vrp.importer
         importer.finishImport()
         def vehicles = importer.vehicles
-        def nodes = new PreCheckService().precheck(importer.getNodes(vehicles, status), vehicles[0], vrp.parameters)
-        return new ModelBuilder().build(nodes, importer.compartmentTypes, vehicles[0], vrp.metric, vrp.parameters, status)
+        def nodes = new PreCheckService().selectForVehicle(importer.getNodes(vehicles, status), vehicles[0], true, false)
+        return new ModelBuilder().build(nodes, importer.compartmentTypes, vehicles[0], vrp.metric, vrp.parameters, status, null)
     }
 
     private static Solution referenceSeed(XFVRPModel model) {

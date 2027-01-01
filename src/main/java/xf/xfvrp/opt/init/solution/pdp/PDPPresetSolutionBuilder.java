@@ -75,7 +75,7 @@ public final class PDPPresetSolutionBuilder {
 
     /** Picks the first jointly feasible hub combination after the default builder filled in the open shipments. */
     Solution finish(XFVRPModel model, PDPPreset preset, List<List<Node>> routes, EvaluationService evaluator) {
-        if (!model.hasFleet()) {
+        if (!model.hasFleet() && preset.hasTransfers()) {
             checkRouteLimits(model, routes);
         }
         var choices = transferChoices(model, preset, routes, preset.blocks());

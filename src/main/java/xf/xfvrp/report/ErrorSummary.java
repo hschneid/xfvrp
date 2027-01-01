@@ -38,29 +38,28 @@ public class ErrorSummary {
 	 * that the route is build up by the init routine in the XFVRPInit class.
 	 */
 	public void add(Solution solution) {
+		for (var node : solution.getUnplannedNodes()) {
+			errorDescriptions.add("Customer " + node.getExternID() + ": " + node.getInvalidReason());
+			add(node);
+		}
 		for (Node[] route : solution) {
 			if(route == null)
 				continue;
 
 			for (Node node : route) {
-				if (node != null && node.getInvalidReason() != InvalidReason.NONE) {
-					// Description
-					if (node.getInvalidArguments().length() > 0)
-						errorDescriptions.add(node.getInvalidArguments());
-
-					// Statistics
-					String invalidReason = node.getInvalidReason().toString();
-
-					if (!statistics.containsKey(invalidReason))
-						statistics.put(invalidReason, 0);
-
-					statistics.put(
-							invalidReason,
-							statistics.get(invalidReason) + 1
-					);
-				}
+				add(node);
 			}
 		}
+	}
+
+	private void add(Node node) {
+		if (node == null || node.getInvalidReason() == InvalidReason.NONE) {
+			return;
+		}
+		if (!node.getInvalidArguments().isEmpty()) {
+			errorDescriptions.add(node.getInvalidArguments());
+		}
+		statistics.merge(node.getInvalidReason().toString(), 1, Integer::sum);
 	}
 	
 	/**

@@ -1,10 +1,6 @@
 package xf.xfvrp.opt.init.precheck;
 
-import xf.xfvrp.base.Node;
-import xf.xfvrp.base.SiteType;
-import xf.xfvrp.base.Vehicle;
-import xf.xfvrp.base.XFVRPParameter;
-import xf.xfvrp.base.compartment.CompartmentType;
+import xf.xfvrp.base.*;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.exception.XFVRPExceptionType;
 import xf.xfvrp.base.fleximport.FlexiImporter;
@@ -12,11 +8,13 @@ import xf.xfvrp.base.metric.Metric;
 import xf.xfvrp.base.monitor.StatusCode;
 import xf.xfvrp.base.monitor.StatusManager;
 import xf.xfvrp.opt.XFVRPOptBase;
-import xf.xfvrp.opt.init.precheck.CheckedPreset.Scope;
+import xf.xfvrp.opt.fleetmix.FleetOptimizationSelector;
+import xf.xfvrp.opt.init.Input;
 import xf.xfvrp.opt.init.precheck.pdp.PDPPreCheckService;
 import xf.xfvrp.opt.init.precheck.vrp.VRPPreCheckService;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -41,12 +39,15 @@ public class PreCheckService {
         var vehicles = checkVehicles(importer, status);
         var nodes = checkNodes(importer, vehicles, status);
 
+        var pdp = checkShipments(nodes, parameter);
+        var transfers = Arrays.stream(nodes).anyMatch(node -> node.getHubType() == HubType.TRANSSHIPMENT);
         var preset = new PresetPreCheck().check(parameter, nodes, vehicles);
-        checkOptimizers(preset, nodes, vehicles, parameter, optimizers);
+        var input = new Input(nodes, importer.getCompartmentTypes(), vehicles, preset, pdp, transfers);
+        checkOptimizers(input, parameter, optimizers);
         if (metric == null) {
             throw abort("No travel metric is given.", status);
         }
-        return new Input(nodes, importer.getCompartmentTypes(), vehicles, preset);
+        return input;
     }
 
     private Node[] checkNodes(FlexiImporter importer, Vehicle[] vehicles, StatusManager status) {
@@ -76,36 +77,65 @@ public class PreCheckService {
         return nodes;
     }
 
-    private void checkOptimizers(CheckedPreset preset, Node[] nodes, Vehicle[] vehicles, XFVRPParameter parameter,
-                                 List<XFVRPOptBase> optimizers) {
-        var jointSource = jointPresetSource(preset, nodes, vehicles);
+    private void checkOptimizers(Input input, XFVRPParameter parameter, List<XFVRPOptBase> optimizers) {
+        var heterogeneous = FleetOptimizationSelector.usesHeterogeneousFleet(input, parameter);
         for (var optimizer : optimizers) {
-            if (jointSource != null && !optimizer.supportsJointPlans()) {
-                throw invalid("Optimizer " + optimizer.getClass().getSimpleName()
-                        + " does not support joint route plans from " + jointSource
-                        + ". Use a joint-plan optimizer or XFVRPOptTypes.NONE.");
+            var name = "Optimizer " + optimizer.getClass().getSimpleName();
+            if (input.pdp() && !optimizer.supportsPDP) {
+                throw invalid(name + " does not support PDP. Use a suitable optimizer or XFVRPOptTypes.NONE.");
             }
-            optimizer.checkInput(nodes, vehicles, parameter);
-            if (jointSource == null && optimizer.mayProduceJointPlan(nodes, parameter)) {
-                jointSource = "the preceding optimizer " + optimizer.getClass().getSimpleName();
+            if (input.pdp() && input.hasTransshipmentPoints() && !optimizer.supportsTransshipments) {
+                throw invalid(name + " does not support transshipments. Use a suitable optimizer or XFVRPOptTypes.NONE.");
+            }
+            if (heterogeneous && !optimizer.supportsHeterogeneousFleet) {
+                throw invalid(name + " does not support heterogeneous fleet planning. Use XFVRPOptTypes.NONE.");
             }
         }
     }
 
-    private String jointPresetSource(CheckedPreset preset, Node[] nodes, Vehicle[] vehicles) {
-        if (preset == null) {
-            return null;
+    private boolean checkShipments(Node[] nodes, XFVRPParameter parameter) {
+        var pdp = Arrays.stream(nodes).anyMatch(node -> node.getSiteType() == SiteType.CUSTOMER
+                && node.getShipID() != null && !node.getShipID().isBlank());
+        parameter.setWithPDP(pdp);
+        if (!pdp) {
+            return pdp;
         }
-        if (preset.scope() == Scope.FLEET_PLAN) {
-            return "a preset with route assignments";
-        }
-        if (preset.hasTransfers()) {
-            if (vehicles.length != 1 || Arrays.stream(nodes).filter(node -> node.getSiteType() == SiteType.DEPOT).count() != 1) {
-                throw invalid("A transfer preset requires one depot and one vehicle type.");
+
+        var shipments = new HashMap<String, Node[]>();
+        for (var node : nodes) {
+            if (node.getSiteType() != SiteType.CUSTOMER || node.getShipID() == null || node.getShipID().isBlank()) {
+                continue;
             }
-            return "a transfer preset";
+            var pair = shipments.computeIfAbsent(node.getShipID(), key -> new Node[2]);
+            var position = 0;
+            if (node.getLoadType() == LoadType.DELIVERY) {
+                position = 1;
+            } else if (node.getLoadType() != LoadType.PICKUP) {
+                throw invalid("Invalid direction for shipment " + node.getShipID() + ".");
+            }
+            if (pair[position] != null) {
+                throw invalid("Duplicate endpoint for shipment " + node.getShipID() + ".");
+            }
+            pair[position] = node;
         }
-        return null;
+        for (var entry : shipments.entrySet()) {
+            var pair = entry.getValue();
+            if (pair[0] == null || pair[1] == null) {
+                throw invalid("Incomplete shipment " + entry.getKey() + ".");
+            }
+            var in = pair[0].getDemand();
+            var out = pair[1].getDemand();
+            if (in.length != out.length) {
+                throw invalid("Invalid quantities for shipment " + entry.getKey() + ".");
+            }
+            for (int i = 0; i < in.length; i++) {
+                if (!Float.isFinite(in[i]) || in[i] < 0 || in[i] != -out[i]) {
+                    throw invalid("Invalid quantities for shipment " + entry.getKey() + ".");
+                }
+            }
+        }
+
+        return pdp;
     }
 
     private static XFVRPException abort(String message, StatusManager status) {
@@ -117,11 +147,8 @@ public class PreCheckService {
         return new XFVRPException(XFVRPExceptionType.ILLEGAL_INPUT, message);
     }
 
-    /** Imported nodes, fleet and optional checked preset belonging to one planning run. */
-    public record Input(Node[] nodes, CompartmentType[] compartments, Vehicle[] vehicles, CheckedPreset preset) {}
-
     /** Checks imported vehicle IDs once, before any vehicle-specific planning or conversion. */
-    public Vehicle[] checkVehicles(FlexiImporter importer, StatusManager status) {
+    private Vehicle[] checkVehicles(FlexiImporter importer, StatusManager status) {
         var vehicles = importer.getVehicles();
         if (vehicles.length == 0) {
             throw abort("No vehicle information are present.", status);
@@ -145,7 +172,25 @@ public class PreCheckService {
                 // A preset uses the full set of shipment endpoints, including those omitted from its blocks.
                 return nodes;
             }
-            return new PDPPreCheckService().precheck(nodes, vehicle);
+            var selected = new PDPPreCheckService().precheck(nodes, vehicle);
+            var excluded = new HashSet<Integer>();
+            for (var node : selected) {
+                if (node.getSiteType() != SiteType.CUSTOMER) {
+                    continue;
+                }
+                var demand = node.getDemand();
+                var capacity = vehicle.getCapacity();
+                for (int i = 0; i < demand.length; i++) {
+                    if (Math.abs(demand[i]) > capacity[i]) {
+                        excluded.add(node.getShipmentIdx());
+                    }
+                }
+                if (!node.getPresetBlockVehicleList().isEmpty() && !node.getPresetBlockVehicleList().contains(vehicle.getIdx())) {
+                    excluded.add(node.getShipmentIdx());
+                }
+            }
+            return Arrays.stream(selected).filter(node -> node.getSiteType() != SiteType.CUSTOMER
+                    || !excluded.contains(node.getShipmentIdx())).toArray(Node[]::new);
         }
 
         return new VRPPreCheckService().precheck(nodes, vehicle);

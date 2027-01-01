@@ -20,6 +20,11 @@ import java.util.Queue;
 /** A single search pass over the full and partial PDP shipment neighborhoods. */
 public final class XFPDPShipmentMove extends XFVRPOptImpBase {
 
+    public XFPDPShipmentMove() {
+        supportsPDP = true;
+        supportsTransshipments = true;
+    }
+
     @Override
     protected void searchRoutePair(RouteSearchContext context, Queue<float[]> queue, int routeIdxA, int routeIdxB) {
         // Unused

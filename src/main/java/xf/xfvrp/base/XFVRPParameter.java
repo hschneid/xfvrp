@@ -21,6 +21,7 @@ public class XFVRPParameter implements Serializable {
 	private static final long serialVersionUID = 8822219362823890492L;
 	
 	private boolean allowsRouteSplitting = false;
+	private boolean forceHeterogeneousFleet;
 
 	/* 
 	 * Parameters for Open VRP
@@ -63,6 +64,7 @@ public class XFVRPParameter implements Serializable {
 	 */
 	public void clear() {
 		allowsRouteSplitting = false;
+		forceHeterogeneousFleet = false;
 		openRouteAtStart = false;
 		openRouteAtEnd = false;
 		loadingTimeAtDepot = false;
@@ -208,8 +210,19 @@ public class XFVRPParameter implements Serializable {
 	 * 
 	 * @param isWithPDP
 	 */
+	@Deprecated
 	public void setWithPDP(boolean isWithPDP) {
 		this.isWithPDP = isWithPDP;
+	}
+
+	/** Returns whether joint fleet planning overrides automatic heuristic selection. */
+	public boolean isForceHeterogeneousFleet() {
+		return forceHeterogeneousFleet;
+	}
+
+	/** Forces joint fleet planning without route splitting, even for a single vehicle type. */
+	public void setForceHeterogeneousFleet(boolean force) {
+		forceHeterogeneousFleet = force;
 	}
 
 	/**

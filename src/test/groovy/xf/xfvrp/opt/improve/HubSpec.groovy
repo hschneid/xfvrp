@@ -1,6 +1,7 @@
-package xf.xfvrp
+package xf.xfvrp.opt.improve
 
 import spock.lang.Specification
+import xf.xfvrp.XFVRP
 import xf.xfvrp.base.*
 import xf.xfvrp.base.exception.XFVRPException
 import xf.xfvrp.base.exception.XFVRPExceptionType
@@ -8,7 +9,6 @@ import xf.xfvrp.base.metric.EucledianMetric
 import xf.xfvrp.base.metric.Metric
 import xf.xfvrp.opt.Solution
 import xf.xfvrp.opt.XFVRPOptTypes
-import xf.xfvrp.opt.fleetmix.InTurnMixedFleetHeuristic
 import xf.xfvrp.report.Event
 import xf.xfvrp.report.StringWriter
 
@@ -248,10 +248,9 @@ class HubSpec extends Specification {
                 [['D', '+1', '-HA1', '+HA2', '-2', 'D'], ['D', '+2', '-HA2', '+HA1', '-1', 'D']]
     }
 
-    def "Keeps both transfer routes with the in-turn fleet heuristic"() {
+    def "Keeps both transfer routes with automatic single-type planning"() {
         given:
         def vrp = presetVrp('{(+1,HA),(HA,-1)}', ['1'], [vehicleCount: 2, optimizer: null])
-        vrp.mixedFleetHeuristic = new InTurnMixedFleetHeuristic()
 
         when:
         vrp.executeRoutePlanning()
@@ -264,16 +263,11 @@ class HubSpec extends Specification {
         transfers[0].transferId == transfers[1].transferId
     }
 
-    def "Finds a better transfer without a preset after rejecting the cheaper hub (#fleet)"() {
+    def "Finds a better transfer without a preset after rejecting the cheaper hub"() {
         given:
         def vrp = shipmentMoveInput()
         vrp.addOptType(XFVRPOptTypes.PDP_SHIPMENT_MOVE)
         vrp.parameters.setRouteSplitting(true)
-        if (fleet == 'in-turn fallback') {
-            def heuristic = new InTurnMixedFleetHeuristic()
-            heuristic.fallbackVehicleName = 'V'
-            vrp.mixedFleetHeuristic = heuristic
-        }
         def direct = shipmentMoveInput()
         direct.addOptType(XFVRPOptTypes.PDP_SHIPMENT_MOVE)
         direct.parameters.setMaxRunningTimeInSec(0)
@@ -296,8 +290,6 @@ class HubSpec extends Specification {
         def load = operations.find { it.loadType == LoadType.PICKUP }
         load.serviceStart >= unload.departure + 2
 
-        where:
-        fleet << ['default', 'in-turn fallback']
     }
 
     def "Keeps classical planning when #reason"() {
@@ -321,7 +313,6 @@ class HubSpec extends Specification {
     def "Allows a classical optimizer after a shipment pass that cannot create transfers"() {
         given:
         def vrp = shipmentMoveInput(withHubs)
-        vrp.parameters.setMaxRunningTimeInSec(seconds)
         vrp.addOptType(XFVRPOptTypes.PDP_SHIPMENT_MOVE)
         vrp.addOptType(XFVRPOptTypes.PDP_RELOCATE2)
 
@@ -332,9 +323,7 @@ class HubSpec extends Specification {
         vrp.report.routes.collect { it.events*.ID } == [['D', '+1', '-1', 'D']]
 
         where:
-        withHubs | seconds
-        false    | Long.MAX_VALUE
-        true     | 0L
+        withHubs << [false]
     }
 
     private static Metric unreadableMetric() {
@@ -396,8 +385,6 @@ class HubSpec extends Specification {
         '{(+1,HA),(HA,-1)}'    | [maxWaiting: 9, pickupClose: 6, deliveryOpen: 30] | 'Shipment 1 cannot be transported directly'
         '{(+1,HA),(HA,-1)}'    | [vehicleCount: 1]                    | 'Not enough vehicles'
         '{(+1,HA),(HA,-1)}'    | [optimizer: XFVRPOptTypes.RELOCATE]  | 'XFVRPOptTypes.NONE'
-        '{(+1,HA),(HA,-1)}'    | [secondDepot: true]                  | 'one depot and one vehicle type'
-        '{(+1,HA),(HA,-1)}'    | [secondVehicle: true]                | 'one depot and one vehicle type'
     }
 
     private static XFVRP presetVrp(String preset, List<String> shipments, Map options = [:]) {

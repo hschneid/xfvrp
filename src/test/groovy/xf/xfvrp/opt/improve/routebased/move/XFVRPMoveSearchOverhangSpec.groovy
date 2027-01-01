@@ -28,7 +28,7 @@ class XFVRPMoveSearchOverhangSpec extends Specification {
                 metric.add(i, j, dist, dist)
             }
         }
-        def solution = new Solution(new XFVRPModel(nodes, [] as CompartmentType[], metric, metric, null, new XFVRPParameter()))
+        def solution = new Solution(new XFVRPModel(nodes, [] as CompartmentType[], metric, metric, null, new XFVRPParameter(), null))
         solution.addRoute([nodes[0], nodes[2], nodes[0]] as Node[])
         solution.addRoute([nodes[1], nodes[1]] as Node[])
         solution.getOverhangRoutes()[0] = srcOverhang

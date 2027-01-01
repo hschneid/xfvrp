@@ -1,14 +1,11 @@
 package xf.xfvrp.opt.fleetmix;
 
-import xf.xfvrp.RoutingDataBag;
-import xf.xfvrp.base.Node;
-import xf.xfvrp.base.Vehicle;
 import xf.xfvrp.base.XFVRPParameter;
-import xf.xfvrp.base.compartment.CompartmentType;
-import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.metric.Metric;
 import xf.xfvrp.base.monitor.StatusManager;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.XFVRPOptBase;
+import xf.xfvrp.opt.init.Input;
 
 import java.util.List;
 
@@ -23,17 +20,8 @@ import java.util.List;
  */
 public interface IMixedFleetHeuristic {
 
-    List<Solution> execute(
-            Node[] nodes,
-            CompartmentType[] compartmentTypes,
-            Vehicle[] vehicles,
-            RoutePlanningFunction routePlanningFunction,
-            Metric metric,
-            XFVRPParameter parameter,
-            StatusManager statusManager) throws XFVRPException;
-
-    interface RoutePlanningFunction {
-        Solution apply(RoutingDataBag bag) throws XFVRPException;
-    }
+    /** Plans checked input using the configured optimizers and returns complete result plans. */
+    List<Solution> execute(Input input, Metric metric, XFVRPParameter parameter,
+                           List<XFVRPOptBase> optimizers, StatusManager statusManager);
 
 }

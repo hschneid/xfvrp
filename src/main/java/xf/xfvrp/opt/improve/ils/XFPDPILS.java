@@ -21,6 +21,10 @@ import xf.xfvrp.opt.improve.routebased.move.XFPDPSingleMove;
  */
 public class XFPDPILS extends XFILS {
 
+    public XFPDPILS() {
+        supportsPDP = true;
+    }
+
     /*
      * (non-Javadoc)
      * @see xf.xfvrp.opt.improve.ils.XFILS#execute(xf.xfvrp.opt.Solution)

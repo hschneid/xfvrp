@@ -14,7 +14,7 @@ import xf.xfvrp.opt.evaluation.EvaluationService
 
 class VRPPresetSpec extends Specification {
 
-    def "Reserves explicit types before filling unassigned and generated routes"() {
+    def "Forced joint planning reserves explicit types before filling unassigned and generated routes"() {
         given:
         def vrp = presetVrp('{[D1|](A),[D2|VAN](B)}', ['A', 'B', 'C'])
 
@@ -210,6 +210,7 @@ class VRPPresetSpec extends Specification {
         error.message.contains('XFVRPOptTypes.NONE')
 
         when:
+        vrp.parameters.setForceHeterogeneousFleet(false)
         vrp.parameters.setPredefinedSolutionString('{[|](D2,A,D2)}')
         vrp.executeRoutePlanning()
 
@@ -220,6 +221,7 @@ class VRPPresetSpec extends Specification {
     private static XFVRP presetVrp(String preset, List<String> customers) {
         def vrp = new XFVRP()
         vrp.setMetric(new EucledianMetric())
+        vrp.parameters.setForceHeterogeneousFleet(true)
         vrp.parameters.setPredefinedSolutionString(preset)
         vrp.addDepot().setExternID('D1').setMaxNbrRoutes(1)
         vrp.addDepot().setExternID('D2').setXlong(8)

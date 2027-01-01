@@ -20,9 +20,10 @@ import xf.xfvrp.opt.XFVRPOptBase;
  */
 public class XFVRPNoOpt extends XFVRPOptBase {
 
-    @Override
-    public boolean supportsJointPlans() {
-        return true;
+    public XFVRPNoOpt() {
+        supportsPDP = true;
+        supportsTransshipments = true;
+        supportsHeterogeneousFleet = true;
     }
 
     @Override

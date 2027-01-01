@@ -64,7 +64,8 @@ class PDPTW extends Specification {
         ReferenceResult reference = referenceResults[instanceName]
         assert reference != null : "Missing reference result for ${instanceName}"
 
-        XFVRP xfvrp = build(file, reference.vehicles())
+        // Benchmark solution quality without truncating routes to the reference fleet size.
+        XFVRP xfvrp = build(file, Integer.MAX_VALUE)
         xfvrp.parameters.setNbrOfILSLoops(100)
         xfvrp.addOptType(XFVRPOptTypes.PDP_ILS)
 

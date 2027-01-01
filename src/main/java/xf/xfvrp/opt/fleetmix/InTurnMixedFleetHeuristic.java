@@ -1,19 +1,23 @@
 package xf.xfvrp.opt.fleetmix;
 
 import xf.xfvrp.RoutingDataBag;
-import xf.xfvrp.base.Node;
-import xf.xfvrp.base.SiteType;
-import xf.xfvrp.base.Vehicle;
-import xf.xfvrp.base.XFVRPParameter;
+import xf.xfvrp.base.*;
 import xf.xfvrp.base.compartment.CompartmentType;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.metric.Metric;
 import xf.xfvrp.base.monitor.StatusCode;
 import xf.xfvrp.base.monitor.StatusManager;
+import xf.xfvrp.base.preset.BlockNameConverter;
 import xf.xfvrp.base.preset.VehiclePriorityInitialiser;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.XFVRPOptBase;
+import xf.xfvrp.opt.init.Input;
+import xf.xfvrp.opt.init.ModelBuilder;
+import xf.xfvrp.opt.init.solution.InitialSolutionBuilder;
+import xf.xfvrp.report.Event;
 import xf.xfvrp.report.Report;
 import xf.xfvrp.report.RouteReport;
+import xf.xfvrp.report.build.ReportBuilder;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -29,13 +33,36 @@ import java.util.stream.Collectors;
  * <p>
  * InTurnMixedFleetHeuristic aims to distribute the set of generated routes fairly to the set of different vehicles
  */
-public class InTurnMixedFleetHeuristic extends MixedFleetHeuristicBase implements IMixedFleetHeuristic {
+@Deprecated
+public class InTurnMixedFleetHeuristic implements IMixedFleetHeuristic {
 
     private List<Solution> vehicleSolutions;
     private String fallbackVehicleName;
     private Vehicle fallbackVehicle;
 
+    /** Legacy callback confined to the deprecated heuristic. */
+    public interface RoutePlanningFunction {
+        Solution apply(RoutingDataBag bag) throws XFVRPException;
+    }
+
     @Override
+    public List<Solution> execute(Input input, Metric metric, XFVRPParameter parameter,
+                                  List<XFVRPOptBase> optimizers, StatusManager status) {
+        return execute(input.nodes(), input.compartments(), input.vehicles(), bag -> {
+            var current = new Input(bag.nodes(), input.compartments(), input.vehicles(), input.preset(),
+                    input.pdp(), input.hasTransshipmentPoints());
+            var model = new ModelBuilder().build(current, bag.vehicle(), metric, parameter, status);
+            var solution = new InitialSolutionBuilder().build(model, status);
+            if (solution.isValid()) {
+                for (var optimizer : optimizers) {
+                    solution = optimizer.execute(solution, model, status);
+                }
+                NormalizeSolutionService.normalizeRoute(solution);
+            }
+            return solution;
+        }, metric, parameter, status);
+    }
+
     public List<Solution> execute(Node[] nodes, CompartmentType[] compartmentTypes, Vehicle[] vehicles, RoutePlanningFunction routePlanningFunction,
                                   Metric metric, XFVRPParameter parameter, StatusManager statusManager)
             throws XFVRPException {
@@ -118,9 +145,89 @@ public class InTurnMixedFleetHeuristic extends MixedFleetHeuristicBase implement
      *
      * @return the route with the highest density of stops
      */
-    @Override
     public InTurnMixedFleetSelector getSelector() {
         return new InTurnMixedFleetSelector();
+    }
+
+    private ReportBuilder getReportBuilder() {
+        return new ReportBuilder();
+    }
+
+    private List<Node> getUnusedNodes(List<RouteReport> routes, List<Node> input) {
+        var served = routes.stream().flatMap(route -> route.getEvents().stream())
+                .filter(event -> event.getSiteType() == SiteType.CUSTOMER).map(Event::getID)
+                .collect(Collectors.toSet());
+        return input.stream().filter(node -> !served.contains(node.getExternID())).collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    private List<Node> getUnusedNodes(Solution solution, List<Node> input) {
+        var served = new HashSet<String>();
+        for (var route : solution.getRoutes()) {
+            for (var node : route) {
+                if (node.getSiteType() == SiteType.CUSTOMER) {
+                    served.add(node.getExternID());
+                }
+            }
+        }
+        return input.stream().filter(node -> !served.contains(node.getExternID())).map(Node::copy)
+                .collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    private Solution reconstructSolution(List<RouteReport> routes, XFVRPModel model) {
+        var nodes = Arrays.stream(model.getNodes()).collect(Collectors.toMap(Node::getExternID, node -> node));
+        var solution = new Solution(model);
+        var id = new java.util.concurrent.atomic.AtomicInteger();
+        for (var route : routes) {
+            if (route.getEvents().size() <= 2) {
+                continue;
+            }
+            solution.addRoute(route.getEvents().stream().filter(event -> event.getLoadType() != LoadType.PAUSE)
+                    .map(event -> nodes.get(event.getID())).map(node -> {
+                        if (node.getSiteType() == SiteType.DEPOT) {
+                            return Util.createIdNode(node, id.getAndIncrement());
+                        }
+                        return node;
+                    }).toArray(Node[]::new));
+        }
+        return solution;
+    }
+
+    private Solution insertUnplannedNodes(List<Node> nodes, CompartmentType[] compartments, Metric metric,
+                                          XFVRPParameter parameter, StatusManager status) {
+        var result = new Solution(null);
+        for (var node : nodes) {
+            if (node.getSiteType() == SiteType.CUSTOMER) {
+                if (node.getInvalidReason() == InvalidReason.NONE) {
+                    node.setInvalidReason(InvalidReason.UNPLANNED);
+                }
+                result.addUnplannedNode(node);
+            }
+        }
+        if (result.getUnplannedNodes().isEmpty()) {
+            return null;
+        }
+        return result;
+    }
+
+    private Solution buildSolutionForInvalidNodes(List<Node> nodes, Node depot, XFVRPModel model, StatusManager status) {
+        var solution = new Solution(model);
+        var blocks = new LinkedHashMap<Integer, List<Node>>();
+        for (var node : nodes) {
+            if (node.getPresetBlockIdx() == BlockNameConverter.DEFAULT_BLOCK_IDX) {
+                solution.addRoute(new Node[]{Util.createIdNode(depot, 0), node, Util.createIdNode(depot, 1)});
+            } else {
+                blocks.computeIfAbsent(node.getPresetBlockIdx(), key -> new ArrayList<>()).add(node);
+            }
+        }
+        for (var block : blocks.values()) {
+            block.sort(Comparator.comparingInt(Node::getPresetBlockPos));
+            var route = new ArrayList<Node>();
+            route.add(Util.createIdNode(depot, 0));
+            route.addAll(block);
+            route.add(Util.createIdNode(depot, 1));
+            solution.addRoute(route.toArray(Node[]::new));
+        }
+        return solution;
     }
 
     private static class InTurnMixedFleetSelector implements IMixedFleetSelector {

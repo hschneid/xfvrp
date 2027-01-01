@@ -32,6 +32,7 @@ public class Solution implements Iterable<Node[]> {
     private int[] nbrRoutesOfDepot = new int[0];
     // Route -> is more then allowed number of routes for this depot
     private boolean[] isOverhang = new boolean[1];
+    private final List<Node> unplannedNodes = new ArrayList<>();
 
     // Monotonically increasing route identity counter
     private int nextRouteId = 1;
@@ -161,6 +162,7 @@ public class Solution implements Iterable<Node[]> {
 
     public Solution copy() {
         Solution solution = new Solution(this.model);
+        solution.unplannedNodes.addAll(unplannedNodes);
 
         Node[][] copyRoutes = new Node[routes.length][];
         for (int i = 0; i < routes.length; i++)
@@ -288,6 +290,16 @@ public class Solution implements Iterable<Node[]> {
             }
             transferRoutes[idx] = hasTransfer;
         }
+    }
+
+    /** Returns orders excluded from routing, for reporting only. */
+    public List<Node> getUnplannedNodes() {
+        return java.util.Collections.unmodifiableList(unplannedNodes);
+    }
+
+    /** Records an excluded order without creating an artificial route. */
+    public void addUnplannedNode(Node node) {
+        unplannedNodes.add(node);
     }
 
     public String toPrettyString() {

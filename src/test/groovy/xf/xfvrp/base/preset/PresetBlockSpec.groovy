@@ -76,8 +76,8 @@ class PresetBlockSpec extends Specification {
 		def res = vrp.getReport()
 
 		then:
-		res.routes.size() == 1
-		res.routes[0].vehicle.name == 'INVALID'
+		res.routes.isEmpty()
+		res.errors.statistics.values().sum() == 3
 	}
 
 	def "Invalid block - position duplicate"() {

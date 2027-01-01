@@ -43,7 +43,7 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         def parameters = new XFVRPParameter()
         parameters.setWithPDP(true)
         def model = new ModelBuilder().build(importer.getNodes(vehicles, status), importer.compartmentTypes,
-                vehicles[0], new EucledianMetric(), parameters, status)
+                vehicles[0], new EucledianMetric(), parameters, status, null)
         def nodes = nodesById(model)
         def hub1Unload = { id -> nodes.Hub1.createTransferOperation('Hub1:' + id, nodes['-' + id]) }
         def hub1Load = { id -> nodes.Hub1.createTransferOperation('Hub1:' + id, nodes['+' + id]) }
@@ -549,9 +549,9 @@ class XFPDPTransshipmentMoveSpec extends Specification {
         def builder = new ModelBuilder()
         def metric = options.getOrDefault('metric', new EucledianMetric())
         if (options.fleet) {
-            return builder.buildFleet(nodes, importer.compartmentTypes, vehicles, metric, parameters, status)
+            return builder.buildFleet(nodes, importer.compartmentTypes, vehicles, metric, parameters, status, null)
         }
-        return builder.build(nodes, importer.compartmentTypes, vehicles[0], metric, parameters, status)
+        return builder.build(nodes, importer.compartmentTypes, vehicles[0], metric, parameters, status, null)
     }
 
     private static Map<String, Node> nodesById(XFVRPModel model) {

@@ -3,6 +3,7 @@ package xf.xfvrp.base;
 import xf.xfvrp.base.compartment.CompartmentType;
 import xf.xfvrp.base.metric.InternalMetric;
 import xf.xfvrp.base.preset.BlockNameConverter;
+import xf.xfvrp.opt.init.precheck.CheckedPreset;
 
 import java.util.Arrays;
 
@@ -36,6 +37,7 @@ public class XFVRPModel {
 	private final InternalMetric[] metrics;
 	private final InternalMetric[] optMetrics;
 	private final boolean fleet;
+	private final CheckedPreset presets;
 
 	protected final XFVRPParameter parameter;
 	
@@ -58,6 +60,7 @@ public class XFVRPModel {
 		blockCountArr = null;
 		compartments = null;
 		maxGlobalNodeIdx = -1;
+		presets = null;
 	}
 
 	/**
@@ -66,19 +69,19 @@ public class XFVRPModel {
 	 * Nodes are ordered by depots, hubs and customers. Both hub roles remain in the metric,
 	 * but only replenish hubs provide replenishment.
 	 */
-	public XFVRPModel(Node[] nodes, CompartmentType[] compartmentTypes, InternalMetric metric, InternalMetric optMetric, Vehicle vehicle, XFVRPParameter parameter) {
+	public XFVRPModel(Node[] nodes, CompartmentType[] compartmentTypes, InternalMetric metric, InternalMetric optMetric, Vehicle vehicle, XFVRPParameter parameter, CheckedPreset presets) {
 		this(nodes, compartmentTypes, new Vehicle[]{vehicle}, new InternalMetric[]{metric},
-				new InternalMetric[]{optMetric}, parameter, false);
+				new InternalMetric[]{optMetric}, parameter, false, presets);
 	}
 
 	/** Builds a shared model whose route metrics are indexed by the imported vehicle index. */
 	public static XFVRPModel forFleet(Node[] nodes, CompartmentType[] compartments, Vehicle[] vehicles,
-	                                  InternalMetric[] metrics, InternalMetric[] optMetrics, XFVRPParameter parameter) {
-		return new XFVRPModel(nodes, compartments, vehicles.clone(), metrics, optMetrics, parameter, true);
+									  InternalMetric[] metrics, InternalMetric[] optMetrics, XFVRPParameter parameter, CheckedPreset presets) {
+		return new XFVRPModel(nodes, compartments, vehicles.clone(), metrics, optMetrics, parameter, true, presets);
 	}
 
 	private XFVRPModel(Node[] nodes, CompartmentType[] compartmentTypes, Vehicle[] vehicles, InternalMetric[] metrics,
-	                   InternalMetric[] optMetrics, XFVRPParameter parameter, boolean fleet) {
+	                   InternalMetric[] optMetrics, XFVRPParameter parameter, boolean fleet, CheckedPreset presets) {
 		this.nodes = nodes;
 		this.vehicles = vehicles;
 		this.metrics = metrics;
@@ -117,6 +120,7 @@ public class XFVRPModel {
 		this.nbrOfShipments = maxShipmentIdx + 1;
 
 		this.compartments = compartmentTypes;
+		this.presets = presets;
 	}
 
 	/** Reports whether this model is for a plan whose routes are assigned from a fleet. */
@@ -271,4 +275,10 @@ public class XFVRPModel {
 	public int getNbrOfShipments() {
 		return nbrOfShipments;
 	}
+
+	/** Returns the checked initialization data belonging to this model. */
+	public CheckedPreset getPresets() {
+		return presets;
+	}
+
 }

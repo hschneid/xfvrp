@@ -60,7 +60,7 @@ class TestXFVRPModel {
                 vehicle,
                 metric,
                 parameter,
-                new StatusManager()
+                new StatusManager(), null
         )
     }
 
@@ -71,7 +71,8 @@ class TestXFVRPModel {
                 metric,
                 optMetric,
                 vehicle,
-                parameter
+                parameter,
+                null
         )
     }
 }

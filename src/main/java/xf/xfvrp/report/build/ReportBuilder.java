@@ -31,6 +31,9 @@ public class ReportBuilder {
 
     /** Builds the report on request, evaluating a shared schedule for transfer plans only when needed. */
     public Report getReport(Solution solution) throws XFVRPException {
+        if (solution.getModel() == null) {
+            return new Report(solution);
+        }
         if (solution.hasTransfers()) {
             return getReport(
                     solution,

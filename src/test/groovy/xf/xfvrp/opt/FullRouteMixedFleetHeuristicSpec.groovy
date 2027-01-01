@@ -13,13 +13,13 @@ import xf.xfvrp.base.metric.Metric
 import xf.xfvrp.base.monitor.StatusManager
 import xf.xfvrp.base.preset.BlockNameConverter
 import xf.xfvrp.opt.evaluation.Context
-import xf.xfvrp.opt.fleetmix.DefaultMixedFleetHeuristic
 import xf.xfvrp.report.Event
 import xf.xfvrp.report.RouteReport
 
 class FullRouteMixedFleetHeuristicSpec extends Specification {
 
-	def service = new DefaultMixedFleetHeuristic()
+	// Legacy report reconstruction and callback helpers are confined to the deprecated heuristic.
+	def service = new xf.xfvrp.opt.fleetmix.InTurnMixedFleetHeuristic()
 	def compartmentLoadBuilder = new CompartmentLoadBuilder()
 
 	def testVehicle
@@ -273,16 +273,8 @@ class FullRouteMixedFleetHeuristicSpec extends Specification {
 		then:
 		result != null
 		gT != null
-		result.getModel().getVehicle().name.contains("INVALID")
-		gT[0].externID == 'nD'
-		gT[1].externID == 'n1'
-		gT[2].externID == 'nD'
-		gT[3].externID == 'nD'
-		gT[4].externID == 'n2'
-		gT[5].externID == 'nD'
-		nodes[0].idx == 0
-		nodes[1].idx == 1
-		nodes[2].idx == 2
+		gT.length == 0
+		result.unplannedNodes*.externID == ['n1', 'n2']
 		nodes[1].invalidReason == InvalidReason.TIME_WINDOW
 		nodes[2].invalidReason == InvalidReason.UNPLANNED
 	}
@@ -338,6 +330,7 @@ class FullRouteMixedFleetHeuristicSpec extends Specification {
 		then:
 		result != null
 		result.size() == 1
-		result.get(0).model.getVehicle().name.contains('INVALID')
+		result[0].unplannedNodes*.externID == ['n1', 'n2', 'n3', 'n4', 'n5', 'n6']
+		result[0].routes.every { it.length == 0 }
 	}
 }

@@ -1,25 +1,15 @@
 package xf.xfvrp;
 
-import xf.xfvrp.base.NormalizeSolutionService;
 import xf.xfvrp.base.XFVRPModel;
 import xf.xfvrp.base.XFVRPParameter;
 import xf.xfvrp.base.exception.XFVRPException;
-import xf.xfvrp.base.exception.XFVRPExceptionType;
 import xf.xfvrp.base.monitor.StatusCode;
 import xf.xfvrp.base.xfvrp.XFVRPData;
 import xf.xfvrp.opt.Solution;
 import xf.xfvrp.opt.XFVRPOptBase;
-import xf.xfvrp.opt.XFVRPOptSplitter;
 import xf.xfvrp.opt.XFVRPOptType;
-import xf.xfvrp.opt.fleetmix.DefaultMixedFleetHeuristic;
-import xf.xfvrp.opt.fleetmix.IMixedFleetHeuristic;
-import xf.xfvrp.opt.fleetmix.IMixedFleetHeuristic.RoutePlanningFunction;
-import xf.xfvrp.opt.init.ModelBuilder;
-import xf.xfvrp.opt.init.precheck.CheckedPreset;
-import xf.xfvrp.opt.init.precheck.CheckedPreset.Scope;
+import xf.xfvrp.opt.fleetmix.FleetOptimizationSelector;
 import xf.xfvrp.opt.init.precheck.PreCheckService;
-import xf.xfvrp.opt.init.precheck.PreCheckService.Input;
-import xf.xfvrp.opt.init.solution.InitialSolutionBuilder;
 import xf.xfvrp.report.Report;
 import xf.xfvrp.report.build.ReportBuilder;
 
@@ -49,7 +39,6 @@ import java.util.List;
 public class XFVRP extends XFVRPData {
 
 	private final XFVRPParameter parameters = new XFVRPParameter();
-	private IMixedFleetHeuristic mixedFleetHeuristic = new DefaultMixedFleetHeuristic();
 
 	/* List of optimization procedures */
 	private final List<XFVRPOptBase> optList = new ArrayList<>();
@@ -76,83 +65,17 @@ public class XFVRP extends XFVRPData {
 		var input = new PreCheckService().readAndCheck(importer, parameters, metric, optList, statusManager);
 
 		// Optimize
-		var vehicleSolutions = planRoutes(input);
+		var heuristic = new FleetOptimizationSelector().select(input, parameters);
+		var vehicleSolutions = heuristic.execute(input, metric, parameters, optList, statusManager);
 
 		vehicleSolutionList.addAll(vehicleSolutions);
+		for (var solution : vehicleSolutions) {
+			if (solution.getModel() != null) {
+				lastModel = solution.getModel();
+			}
+		}
 
 		statusManager.fireMessage(StatusCode.FINISHED, "XFVRP finished successfully.");
-	}
-
-	/** Dispatches the checked input: joint plans are not split by the mixed fleet selector. */
-	private List<Solution> planRoutes(Input input) {
-		var preset = input.preset();
-		var modelBuilder = new ModelBuilder();
-		if (preset != null && preset.scope() == Scope.FLEET_PLAN) {
-			var model = modelBuilder.buildFleet(input.nodes(), input.compartments(), input.vehicles(), metric, parameters, statusManager);
-			return List.of(buildAndOptimize(model, preset));
-		}
-
-		var precheck = new PreCheckService();
-		RoutePlanningFunction planVehicle = bag -> {
-			// Eligibility depends on the vehicle and on what remains after the previous fleet step.
-			var nodes = precheck.selectForVehicle(bag.nodes(), bag.vehicle(), parameters.isWithPDP(), preset != null);
-			var model = modelBuilder.build(nodes, bag.compartmentTypes(), bag.vehicle(), metric, parameters, statusManager);
-			return buildAndOptimize(model, preset);
-		};
-		if (preset != null && preset.scope() == Scope.SINGLE_PLAN) {
-			return planIntact(input, planVehicle);
-		}
-		return mixedFleetHeuristic.execute(input.nodes(), input.compartments(), input.vehicles(),
-				planVehicle, metric, parameters, statusManager);
-	}
-
-	/** Keeps the first feasible single-type plan intact instead of selecting or reconstructing its tours. */
-	private List<Solution> planIntact(Input input, RoutePlanningFunction planning) {
-		XFVRPException rejection = null;
-		for (var vehicle : input.vehicles()) {
-			try {
-				return List.of(planning.apply(new RoutingDataBag(input.nodes(), input.compartments(), vehicle)));
-			} catch (XFVRPException e) {
-				if (e.getType() != XFVRPExceptionType.ILLEGAL_INPUT) {
-					throw e;
-				}
-				rejection = e;
-			}
-		}
-		if (rejection != null) {
-			throw rejection;
-		}
-		return List.of();
-	}
-
-	private Solution buildAndOptimize(XFVRPModel model, CheckedPreset preset) {
-		var solution = new InitialSolutionBuilder().build(model, statusManager, preset);
-		if (solution.isValid()) {
-			solution = NormalizeSolutionService.normalizeRoute(optimize(solution, model));
-		}
-		lastModel = model;
-		return solution;
-	}
-
-	private Solution optimize(Solution solution, XFVRPModel model) {
-		/*
-		 * For each optimization procedure the current plan is searched for improvements.
-		 * Where supported, splitting a large plan into smaller plans speeds up this search.
-		 */
-		var splitter = new XFVRPOptSplitter();
-		for (var optimizer : optList) {
-			statusManager.fireMessage(StatusCode.RUNNING, "Optimization for algorithm " + optimizer.getClass().getSimpleName() + " started.");
-			try {
-				if (parameters.isRouteSplittingAllowed() && optimizer.isSplittable && !model.hasFleet() && !solution.hasTransfers()) {
-					solution = splitter.execute(solution, model, statusManager, optimizer);
-				} else {
-					solution = optimizer.execute(solution, model, statusManager);
-				}
-			} catch (UnsupportedOperationException e) {
-				statusManager.fireMessage(StatusCode.EXCEPTION, "Splitting encountert problem:\n" + e.getMessage());
-			}
-		}
-		return solution;
 	}
 
 	/**
@@ -164,8 +87,7 @@ public class XFVRP extends XFVRPData {
 	 * @return A report data structure with detailed information about the route plan or null if no solution was calculated.
 	 */
 	public Report getReport() throws XFVRPException {
-		if(vehicleSolutionList.size() > 0) {
-
+		if(!vehicleSolutionList.isEmpty()) {
 			Report rep = new Report(lastModel);
 			for (Solution sol : vehicleSolutionList)
 				rep.importReport(new ReportBuilder().getReport(sol));

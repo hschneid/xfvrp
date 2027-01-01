@@ -37,6 +37,10 @@ public class XFPDPFirstBestInsert extends XFVRPOptBase {
     private static final int PICKUP = 0;
     private static final int DELIVERY = 1;
 
+    public XFPDPFirstBestInsert() {
+        supportsPDP = true;
+    }
+
     /**
      * Builds routes by inserting complete pickup and delivery pairs. Each pair stays
      * on one route; hubs are not shipment endpoints.

@@ -206,8 +206,8 @@ class NormalizeSpec extends Specification {
 		def customer = new TestNode(globalIdx: 3, externID: 'C').getNode()
 		def vehicles = types.withIndex().collect { name, idx -> new TestVehicle(name: name, idx: idx).getVehicle() } as Vehicle[]
 		def model = new ModelBuilder().buildFleet([depot, otherDepot, replenish, customer] as Node[],
-				[CompartmentType.MIXED] as CompartmentType[], vehicles, new EucledianMetric(),
-				new XFVRPParameter(), new StatusManager())
+                [CompartmentType.MIXED] as CompartmentType[], vehicles, new EucledianMetric(),
+                new XFVRPParameter(), new StatusManager(), null)
 		def solution = new Solution(model)
 		def occupied = [depot.createRouteStart(0, vehicles[0]), customer, Util.createIdNode(depot, 0)] as Node[]
 		solution.addRoute(occupied)

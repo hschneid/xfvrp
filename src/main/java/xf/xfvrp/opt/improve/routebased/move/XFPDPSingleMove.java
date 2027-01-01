@@ -24,6 +24,10 @@ import java.util.Queue;
  */
 public class XFPDPSingleMove extends XFVRPOptImpBase {
 
+    public XFPDPSingleMove() {
+        supportsPDP = true;
+    }
+
     @Override
     protected void searchRoutePair(RouteSearchContext context, Queue<float[]> queue, int routeIdxA, int routeIdxB) {
         XFPDPMoveSearchUtil.searchDirectedRoutePair(context, queue, routeIdxA, routeIdxB);

@@ -29,10 +29,16 @@ public final class FleetPresetBuilder {
 
     /** Reserves named vehicles first, then assigns the remaining routes in order without a fleet search. */
     public static Solution assign(XFVRPModel model, List<Draft> drafts, EvaluationService evaluator) {
-        var fleet = model.getVehicles();
-        if (!model.getParameter().isWithPDP()) {
-            fleet = VehiclePriorityInitialiser.execute(fleet);
-        }
+        return assign(model, drafts, evaluator, true);
+    }
+
+    /** Assigns ordinary route drafts greedily, leaving routes without an available suitable type unplanned. */
+    public static Solution assignAvailable(XFVRPModel model, List<Draft> drafts, EvaluationService evaluator) {
+        return assign(model, drafts, evaluator, false);
+    }
+
+    private static Solution assign(XFVRPModel model, List<Draft> drafts, EvaluationService evaluator, boolean strict) {
+        var fleet = VehiclePriorityInitialiser.execute(model.getVehicles());
         var remaining = new int[fleet.length];
         for (var vehicle : fleet) {
             remaining[vehicle.getIdx()] = vehicle.getNbrOfAvailableVehicles();
@@ -70,16 +76,24 @@ public final class FleetPresetBuilder {
                     }
                 }
                 if (vehicle == null) {
-                    throw invalid("No available suitable vehicle for route " + (i + 1) + ".");
+                    if (strict) {
+                        throw invalid("No available suitable vehicle for route " + (i + 1) + ".");
+                    }
+                    continue;
                 }
             } else if (!isAllowed(route, vehicle)) {
                 throw invalid("Vehicle '" + vehicle.getName() + "' is not allowed for route " + (i + 1) + ".");
             }
 
             var depot = route[0];
-            if (++depotCounts[depot.getIdx()] > depot.getMaxNbrOfRoutes()) {
-                throw invalid("Route limit exceeded at depot " + depot.getExternID() + ".");
+            if (depotCounts[depot.getIdx()] >= depot.getMaxNbrOfRoutes()) {
+                if (strict) {
+                    throw invalid("Route limit exceeded at depot " + depot.getExternID() + ".");
+                }
+                remaining[vehicle.getIdx()]++;
+                continue;
             }
+            depotCounts[depot.getIdx()]++;
             route[0] = depot.createRouteStart(i, vehicle);
             route[route.length - 1] = Util.createIdNode(route[route.length - 1], i);
             solution.addRoute(route);

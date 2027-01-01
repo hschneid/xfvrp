@@ -1,6 +1,9 @@
 package xf.xfvrp.opt;
 
-import xf.xfvrp.base.*;
+import xf.xfvrp.base.Node;
+import xf.xfvrp.base.Quality;
+import xf.xfvrp.base.XFVRPBase;
+import xf.xfvrp.base.XFVRPModel;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.opt.evaluation.EvaluationService;
 
@@ -28,22 +31,11 @@ import java.util.Random;
 public abstract class XFVRPOptBase extends XFVRPBase<XFVRPModel> {
 
     public boolean isSplittable = false;
+    public boolean supportsPDP = false;
+    public boolean supportsTransshipments = false;
+    public boolean supportsHeterogeneousFleet = false;
     protected Random rand = new Random(1234);
     protected EvaluationService evaluationService = new EvaluationService();
-
-    /** Checks optimizer-specific restrictions on the complete input before models or metrics are built. */
-    public void checkInput(Node[] nodes, Vehicle[] vehicles, XFVRPParameter parameter) {
-    }
-
-    /** Reports whether the optimizer accepts fleet-bound routes and coupled plans. */
-    public boolean supportsJointPlans() {
-        return false;
-    }
-
-    /** Reports whether the optimizer may create a joint plan from an independent plan for this input. */
-    public boolean mayProduceJointPlan(Node[] nodes, XFVRPParameter parameter) {
-        return false;
-    }
 
     /**
      * Inverts the node sequence in the range
