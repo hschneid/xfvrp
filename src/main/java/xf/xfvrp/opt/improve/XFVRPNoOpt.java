@@ -20,6 +20,12 @@ import xf.xfvrp.opt.XFVRPOptBase;
  */
 public class XFVRPNoOpt extends XFVRPOptBase {
 
+    public XFVRPNoOpt() {
+        supportsPDP = true;
+        supportsTransshipments = true;
+        supportsHeterogeneousFleet = true;
+    }
+
     @Override
     public Solution execute(Solution solution) throws XFVRPException {
         return solution;

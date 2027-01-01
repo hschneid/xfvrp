@@ -50,10 +50,9 @@ class EvaluationServiceMaxRoutesDepotSpec extends Specification {
 		def result = vrp.getReport()
 
 		then:
-		result.routes.size() == 3
-		result.routes[0].events.count {e -> e.getID().startsWith("n1")} == 3
-		result.routes[1].events.count {e -> e.getID().startsWith("n2")} == 3
-		result.routes[2].events.count {e -> e.getID().startsWith("n3")} == 3
+		result.routes.size() == 2
+		result.routes.sum { route -> route.events.count { it.ID != 'nD' } } == 6
+		result.errors.statistics['UNPLANNED'] == 3
 	}
 
 	def "Consider max routes for 2 depots"() {

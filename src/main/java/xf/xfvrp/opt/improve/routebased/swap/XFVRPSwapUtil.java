@@ -4,6 +4,7 @@ import xf.xfvrp.base.Node;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.exception.XFVRPExceptionType;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.improve.routebased.ChangedRoutes;
 import xf.xfvrp.opt.improve.routebased.move.XFVRPMoveUtil;
 
 import java.util.Arrays;
@@ -30,7 +31,7 @@ public class XFVRPSwapUtil {
      * starts at position b and includes lb many nodes. The two
      * segments must not overlap each other.
      */
-    public static Node[][] change(Solution solution, float[] val) throws XFVRPException {
+    public static ChangedRoutes change(Solution solution, float[] val) throws XFVRPException {
         int aRouteIndex = (int) val[1];
         int bRouteIndex = (int) val[2];
         int aPos = (int) val[3];
@@ -70,7 +71,10 @@ public class XFVRPSwapUtil {
             solution.setRoute(aRouteIndex, aRoute);
             solution.setRoute(bRouteIndex, bRoute);
 
-            return aRouteIndex != bRouteIndex ? new Node[][]{srcARoute, srcBRoute} : new Node[][]{srcARoute};
+            if (aRouteIndex == bRouteIndex) {
+                return ChangedRoutes.of(aRouteIndex, srcARoute);
+            }
+            return ChangedRoutes.of(aRouteIndex, srcARoute, bRouteIndex, srcBRoute);
         } else {
             // Swap segment parameter, that A is always before B
             if (aRouteIndex == bRouteIndex && bPos < aPos) {
@@ -92,12 +96,12 @@ public class XFVRPSwapUtil {
                 solution.setRoute(aRouteIndex, replace(aRoute, aPos, aPos + aSegmentLength, bSegment));
                 solution.setRoute(bRouteIndex, replace(bRoute, bPos, bPos + bSegmentLength, aSegment));
 
-                return new Node[][]{srcARoute, srcBRoute};
+                return ChangedRoutes.of(aRouteIndex, srcARoute, bRouteIndex, srcBRoute);
             } else {
                 swapIntraRoute(aPos, bPos, aSegmentLength, aRoute, aSegment, bSegment);
                 solution.setRoute(aRouteIndex, aRoute);
 
-                return new Node[][]{srcARoute};
+                return ChangedRoutes.of(aRouteIndex, srcARoute);
             }
         }
     }

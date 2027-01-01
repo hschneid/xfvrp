@@ -5,8 +5,11 @@ import xf.xfvrp.base.Node;
 import xf.xfvrp.base.SiteType;
 import xf.xfvrp.base.XFVRPModel;
 import xf.xfvrp.base.exception.XFVRPException;
+import xf.xfvrp.base.exception.XFVRPExceptionType;
 import xf.xfvrp.opt.Solution;
 import xf.xfvrp.opt.evaluation.*;
+import xf.xfvrp.opt.evaluation.TransferEvaluationPlan.TransferEvent;
+import xf.xfvrp.opt.evaluation.TransferEvaluationPlan.TransferRoutePlan;
 import xf.xfvrp.report.Event;
 import xf.xfvrp.report.Report;
 import xf.xfvrp.report.RouteReport;
@@ -26,16 +29,28 @@ public class ReportBuilder {
 
     private final ContextBuilder contextBuilder = new ContextBuilder();
 
+    /** Builds the report on request, evaluating a shared schedule for transfer plans only when needed. */
     public Report getReport(Solution solution) throws XFVRPException {
+        if (solution.getModel() == null) {
+            return new Report(solution);
+        }
+        if (solution.hasTransfers()) {
+            return getReport(
+                    solution,
+                    new EvaluationService().evaluateTransferPlan(solution, true)
+            );
+        } else {
+            return getReportWithoutTransfers(solution);
+        }
+    }
+
+    private Report getReportWithoutTransfers(Solution solution) throws XFVRPException {
         XFVRPModel model = solution.getModel();
         Report rep = new Report(solution);
 
         Context context = contextBuilder.build(model);
         for (Node[] route : solution) {
-            // Feasibility check
-            FeasibilityAnalzer.checkFeasibility(route);
-
-            if(containsCustomers(route)) {
+            if (FeasibilityAnalzer.checkFeasibility(route).hasServiceStops()) {
                 rep.add(getRouteReport(route, context));
             }
         }
@@ -43,8 +58,69 @@ public class ReportBuilder {
         return rep;
     }
 
+    /** Builds the output from the supplied evaluation without running the routes again. */
+    private Report getReport(Solution solution, TransferEvaluationPlan evaluation) {
+        if (!evaluation.isFeasible() || evaluation.routes().isEmpty()) {
+            throw new XFVRPException(XFVRPExceptionType.ILLEGAL_STATE,
+                    "A transfer report requires a feasible plan with evaluated times.");
+        }
+        var report = new Report(solution);
+        for (var route : evaluation.routes()) {
+            report.add(getScheduledRouteReport(route, solution.getModel()));
+        }
+        return report;
+    }
+
+    private RouteReport getScheduledRouteReport(TransferRoutePlan route, XFVRPModel model) {
+        var start = route.transferEvents().getFirst().node();
+        var report = new RouteReport(model.getRouteVehicle(start));
+        for (int i = 0; i < route.transferEvents().size(); i++) {
+            var stop = route.transferEvents().get(i);
+            if (stop.pause() > 0) {
+                report.addEvaluated(createPauseEvent(stop));
+            }
+            report.addEvaluated(createScheduledEvent(stop, i == 0));
+        }
+        report.getSummary().setEvaluatedStopCount(route.stopCount());
+        return report;
+    }
+
+    /** Translates stored times into the report fields; no time window or load is checked here. */
+    private Event createScheduledEvent(TransferEvent transferEvent, boolean first) {
+        var node = transferEvent.node();
+        var event = new Event(node);
+        if (node.isServiceStop()) {
+            setAmountsToEvent(event, node.getDemand().clone(), node.getLoadType());
+        } else if (first || node.isReplenishHub()) {
+            setAmountsToEvent(event, node.getDemand().clone(), LoadType.PRELOAD_AT_DEPOT);
+        }
+        event.setArrival(transferEvent.arrival());
+        event.setDeparture(transferEvent.departure());
+        event.setWaiting(transferEvent.start() - transferEvent.arrival());
+        event.setService(transferEvent.departure() - transferEvent.start());
+        event.setDistance(transferEvent.distance());
+        event.setTravelTime(transferEvent.drive());
+        event.setDuration(transferEvent.drive() + transferEvent.departure() - transferEvent.arrival());
+        return event;
+    }
+
+    private Event createPauseEvent(TransferEvent transferEvent) {
+        var node = transferEvent.node().copy();
+        node.setSiteType(SiteType.PAUSE);
+        var event = new Event(node);
+        event.setLoadType(LoadType.PAUSE);
+        event.setDuration(transferEvent.pause());
+        event.setArrival(transferEvent.arrival() - transferEvent.pause());
+        event.setDeparture(transferEvent.arrival());
+        return event;
+    }
+
     private RouteReport getRouteReport(Node[] route, Context context) throws XFVRPException {
-        RouteReport routeReport = new RouteReport(context.getModel().getVehicle());
+        var model = context.getModel();
+        if (model.hasFleet()) {
+            context = contextBuilder.buildForRoute(model, route[0]);
+        }
+        RouteReport routeReport = new RouteReport(context.getVehicle());
 
         route = ActiveNodeAnalyzer.getActiveNodes(route);
         context.setRouteInfos(RouteInfoBuilder.build(route, context));
@@ -78,7 +154,7 @@ public class ReportBuilder {
 
         context.createNewRoute(newDepot);
 
-        float earliestDepartureTime = (nextNode != null) ? nextNode.getTimeWindow(0)[0] - model.getTime(newDepot, nextNode) : 0;
+        float earliestDepartureTime = (nextNode != null) ? nextNode.getTimeWindow(0)[0] - context.getMetric().getTime(newDepot, nextNode) : 0;
 
         // If loading time at depot should be considered, service time of all
         // deliveries at the route is added to starting time at depot
@@ -109,29 +185,31 @@ public class ReportBuilder {
     }
 
     private void drive(Context context, RouteReport report) {
-        float[] dist = context.getModel().getDistanceAndTime(context.getLastNode(), context.getCurrentNode());
+        float[] dist = context.getMetric().getDistanceAndTime(context.getLastNode(), context.getCurrentNode());
         context.drive(dist);
 
         // check max driving time per shift restrictions
-        if(context.getDrivingTime() >= context.getModel().getVehicle().getMaxDrivingTimePerShift()) {
+        if(context.getDrivingTime() >= context.getVehicle().getMaxDrivingTimePerShift()) {
             context.resetDrivingTime();
 
             Node waitingNode = context.getCurrentNode().copy();
             waitingNode.setSiteType(SiteType.PAUSE);
             Event e = new Event(waitingNode); // Driver Pause
-            e.setDuration(context.getModel().getVehicle().getWaitingTimeBetweenShifts());
+            e.setDuration(context.getVehicle().getWaitingTimeBetweenShifts());
             e.setLoadType(LoadType.PAUSE);
 
             report.add(e, context);
         }
     }
 
+    /** Creates an event whose load data distinguishes replenishment from a plain hub visit. */
     private Event createEvent(Context context) {
-        Event e = new Event(context.getCurrentNode());
+        var node = context.getCurrentNode();
+        var e = new Event(node);
 
-        switch(context.getCurrentNode().getSiteType()) {
-            case REPLENISH:
-                if(context.getRouteInfo() != null) {
+        switch (node.getSiteType()) {
+            case HUB:
+                if (node.isReplenishHub() && context.getRouteInfo() != null) {
                     setAmountsToEvent(e,
                             Amount.ofDelivery(context.getRouteInfo()).getAmounts(),
                             LoadType.PRELOAD_AT_DEPOT
@@ -140,8 +218,8 @@ public class ReportBuilder {
                 break;
             case CUSTOMER:
                 setAmountsToEvent(e,
-                        context.getCurrentNode().getDemand(),
-                        context.getCurrentNode().getLoadType()
+                        node.getDemand(),
+                        node.getLoadType()
                 );
                 break;
             default: break;
@@ -153,7 +231,7 @@ public class ReportBuilder {
     }
 
     private void fillEvent(Event event, Context context) {
-        float[] dist = context.getModel().getDistanceAndTime(context.getLastNode(), context.getCurrentNode());
+        float[] dist = context.getMetric().getDistanceAndTime(context.getLastNode(), context.getCurrentNode());
         event.setDistance(dist[0]);
         event.setTravelTime(dist[1]);
         event.setArrival(context.getRouteVar()[Context.TIME]);
@@ -176,9 +254,7 @@ public class ReportBuilder {
 
         float waitingTime = context.getWaitingTimeAtTimeWindow(timeWindow);
 
-        float serviceTime = (context.getLastDrivenDistance()[0] == 0) ?
-                context.getCurrentNode().getServiceTime() :
-                context.getCurrentNode().getServiceTime() + context.getCurrentNode().getServiceTimeForSite();
+        float serviceTime = context.getServiceTime();
         totalServiceTime += serviceTime;
 
         context.setTimeToTimeWindow(timeWindow);
@@ -207,14 +283,4 @@ public class ReportBuilder {
         }
     }
 
-    private boolean containsCustomers(Node[] route) {
-        if(route != null) {
-            for (int i = route.length - 1; i >= 0; i--) {
-                if(route[i].getSiteType() == SiteType.CUSTOMER)
-                    return true;
-            }
-        }
-
-        return false;
-    }
 }

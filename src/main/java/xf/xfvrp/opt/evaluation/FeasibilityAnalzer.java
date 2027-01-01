@@ -14,21 +14,32 @@ import xf.xfvrp.base.exception.XFVRPExceptionType;
  **/
 public class FeasibilityAnalzer {
 
-    public static void checkFeasibility(Node[] route) throws XFVRPException {
-        if (route == null)
+    // These are the only possible results; reuse them rather than allocating on each route check.
+    private static final FeasibilityReport EMPTY = new FeasibilityReport(false, false);
+    private static final FeasibilityReport DIRECT = new FeasibilityReport(true, false);
+    private static final FeasibilityReport TRANSFER = new FeasibilityReport(true, true);
+
+    /** Checks route shape and collects service and transfer flags in a single pass. */
+    public static FeasibilityReport checkFeasibility(Node[] route) throws XFVRPException {
+        if (route == null || route.length == 0)
             throw new XFVRPException(XFVRPExceptionType.ILLEGAL_STATE, "Empty route is not allowed to report");
+        var report = EMPTY;
+        for (var node : route) {
+            if (node == null) {
+                throw new XFVRPException(XFVRPExceptionType.ILLEGAL_STATE, "Route contains null objects!");
+            }
+            if (report != TRANSFER) {
+                if (node.getSiteType() == SiteType.CUSTOMER) {
+                    report = DIRECT;
+                } else if (node.getTransferId() != null) {
+                    report = TRANSFER;
+                }
+            }
+        }
         if (route[0].getSiteType() != SiteType.DEPOT)
             throw new XFVRPException(XFVRPExceptionType.ILLEGAL_STATE, "First node in route is not a depot.");
         if (route[route.length - 1].getSiteType() != SiteType.DEPOT)
             throw new XFVRPException(XFVRPExceptionType.ILLEGAL_STATE, "Last node in route is not a depot.");
-        if (hasNullObjects(route))
-            throw new XFVRPException(XFVRPExceptionType.ILLEGAL_STATE, "Route contains null objects!");
-    }
-
-    private static boolean hasNullObjects(Object[] objects) {
-        for (int i = objects.length - 1; i >= 0; i--) {
-            if (objects[i] == null) return true;
-        }
-        return false;
+        return report;
     }
 }

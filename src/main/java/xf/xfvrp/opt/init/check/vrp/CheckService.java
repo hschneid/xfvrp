@@ -102,13 +102,19 @@ public class CheckService {
         return solutionBuilderDataBag;
     }
 
+    /**
+     * Classifies infrastructure separately from customers. Only replenish hubs may be used
+     * as replenishment sites; an invalid customer invalidates its non-default block.
+     */
     private boolean checkNodesOfBlock(int blockIdx, List<Node> nodesOfBlock, SolutionBuilderDataBag solutionBuilderDataBag, XFVRPModel model) throws XFVRPException {
         for (Node node : nodesOfBlock) {
-            if (node.getSiteType() == SiteType.DEPOT)
+            if (node.getSiteType() == SiteType.DEPOT) {
                 solutionBuilderDataBag.getValidDepots().add(node);
-            else if (node.getSiteType() == SiteType.REPLENISH)
-                solutionBuilderDataBag.getValidReplenish().add(node);
-            else if (checkCustomerService.checkCustomer(node, model, solutionBuilderDataBag)) {
+            } else if (node.getSiteType() == SiteType.HUB) {
+                if (node.isReplenishHub()) {
+                    solutionBuilderDataBag.getValidReplenish().add(node);
+                }
+            } else if (checkCustomerService.checkCustomer(node, model, solutionBuilderDataBag)) {
                 solutionBuilderDataBag.getValidCustomers().add(node);
                 if (node.getPresetBlockPos() != BlockPositionConverter.UNDEF_POSITION)
                     solutionBuilderDataBag.getKnownSequencePositions().add(node.getPresetBlockPos());

@@ -4,6 +4,7 @@ import xf.xfvrp.base.Node;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.exception.XFVRPExceptionType;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.improve.routebased.ChangedRoutes;
 
 /**
  * Copyright (c) 2012-2026 Holger Schneider
@@ -23,7 +24,7 @@ public class XFVRPMoveUtil {
      * Moves the nodes in the range from srcStart and srcEnd, both inclusive,
      * before the position dstPos from one route to another route.
      */
-    public static Node[][] change(Solution solution, float[] val) throws XFVRPException {
+    public static ChangedRoutes change(Solution solution, float[] val) throws XFVRPException {
         int srcRouteIdx = (int) val[1];
         int dstRouteIdx = (int) val[2];
         int srcStart = (int) val[3];
@@ -53,11 +54,11 @@ public class XFVRPMoveUtil {
             solution.setRoute(srcRouteIdx, remove(srcRoute, srcStart, srcEnd));
             solution.setRoute(dstRouteIdx, addBefore(dstRoute, nodes, dstPos));
 
-            return new Node[][]{srcRoute, dstRoute};
+            return ChangedRoutes.of(srcRouteIdx, srcRoute, dstRouteIdx, dstRoute);
         } else {
             solution.setRoute(srcRouteIdx, moveIntraRoute(srcStart, srcEnd, dstPos, srcRoute, nodes));
 
-            return new Node[][]{srcRoute};
+            return ChangedRoutes.of(srcRouteIdx, srcRoute);
         }
     }
 

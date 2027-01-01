@@ -1,6 +1,7 @@
 package xf.xfvrp.report;
 
 import util.ArrayUtil;
+import xf.xfvrp.base.HubType;
 import xf.xfvrp.base.LoadType;
 import xf.xfvrp.base.SiteType;
 import xf.xfvrp.base.Vehicle;
@@ -64,29 +65,66 @@ public class RouteReportSummary {
 	}
 
 	/**
-	 * Adds an event to the summary object.
-	 * <p>
-	 * The aggregation of KPIs is done in this method.
+	 * Adds an event to the summary object and aggregates its KPIs. Customer events change
+	 * the reported customer amounts; only replenish hubs reset eligible vehicle compartments.
 	 */
 	public void add(Event e, Context context) {
+		addTotals(e);
+		var loads = context.getAmountsOfRoute();
+		var signedDelivery = loads.length > 0 && e.getSiteType() == SiteType.CUSTOMER
+				&& e.getLoadType() == LoadType.DELIVERY && context.getModel().getParameter().isWithPDP();
+		addCustomerAmounts(e, signedDelivery, loads.length);
+
+		for (int i = 0; i < loads.length; i++) {
+			if (e.getHubType() == HubType.REPLENISH) {
+				loads[i].replenish();
+			} else if (e.getSiteType() == SiteType.CUSTOMER) {
+				loads[i].addAmount(e.getAmounts(), e.getLoadType());
+			}
+			overloads[i] = loads[i].checkCapacity(vehicle.getCapacity());
+		}
+
+		setNbrOfStops(e);
+	}
+
+	/** Aggregates an already checked PDP event without replaying vehicle loads or counting transfers as customer work. */
+	void addEvaluated(Event e) {
+		addTotals(e);
+		addCustomerAmounts(e, true, pickups.length);
+	}
+
+	private void addTotals(Event e) {
 		distance += e.getDistance();
 		duration += e.getDuration();
 		delay += e.getDelay();
 		waitingTime += e.getWaiting();
 		nbrOfEvents++;
+	}
 
-		for (int i = 0; i < context.getAmountsOfRoute().length; i++) {
-			if (e.getSiteType() == SiteType.REPLENISH) {
-				context.getAmountsOfRoute()[i].replenish();
-			} else if (e.getSiteType() == SiteType.CUSTOMER) {
-				context.getAmountsOfRoute()[i].addAmount(e.getAmounts(), e.getLoadType());
-				if(e.getLoadType() == LoadType.PICKUP) pickups[i] += e.getAmounts()[i];
-				if(e.getLoadType() == LoadType.DELIVERY) deliveries[i] += e.getAmounts()[i];
-			}
-			overloads[i] = context.getAmountsOfRoute()[i].checkCapacity(vehicle.getCapacity());
+	private void addCustomerAmounts(Event e, boolean pdp, int compartments) {
+		if (e.getSiteType() != SiteType.CUSTOMER) {
+			return;
 		}
+		var type = e.getLoadType();
+		if (type != LoadType.PICKUP && type != LoadType.DELIVERY) {
+			return;
+		}
+		for (int i = 0; i < compartments; i++) {
+			var amount = e.getAmounts()[i];
+			if (type == LoadType.PICKUP) {
+				pickups[i] += amount;
+			} else {
+				if (pdp) {
+					amount = -amount;
+				}
+				deliveries[i] += amount;
+			}
+		}
+	}
 
-		setNbrOfStops(e);
+	/** Uses the stop count of the evaluated route, including its transfer stops. */
+	public void setEvaluatedStopCount(int count) {
+		nbrOfStops = count;
 	}
 
 	private void setNbrOfStops(Event e) {

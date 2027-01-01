@@ -1,8 +1,8 @@
 package xf.xfvrp.opt.improve.routebased.swap;
 
-import xf.xfvrp.base.Node;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.opt.Solution;
+import xf.xfvrp.opt.improve.routebased.ChangedRoutes;
 import xf.xfvrp.opt.improve.routebased.RouteSearchContext;
 import xf.xfvrp.opt.improve.routebased.XFVRPOptImpBase;
 import xf.xfvrp.opt.improve.routebased.move.XFVRPBorderMoveSearchUtil;
@@ -44,10 +44,10 @@ public class XFVRPBorderSegmentExchange extends XFVRPOptImpBase {
     }
 
     @Override
-    protected Queue<float[]> search(Solution solution) {
-        evaluateDirtyPairs(solution);
+    protected Queue<float[]> search(RouteSearchContext context) {
+        evaluateDirtyPairs(context);
         PriorityQueue<float[]> queue = new PriorityQueue<>((o1, o2) -> Float.compare(o2[0], o1[0]));
-        int nbrOfRoutes = solution.getRoutes().length;
+        int nbrOfRoutes = context.getRoutes().length;
         // Border moves first: src 0..N, dst 0..N (move arrays have length 8)
         for (int src = 0; src < nbrOfRoutes; src++) {
             for (int dst = 0; dst < nbrOfRoutes; dst++) {
@@ -64,7 +64,7 @@ public class XFVRPBorderSegmentExchange extends XFVRPOptImpBase {
     }
 
     @Override
-    protected Node[][] change(Solution solution, float[] changeParameter) throws XFVRPException {
+    protected ChangedRoutes change(Solution solution, float[] changeParameter) throws XFVRPException {
         if (changeParameter.length == 9) {
             return XFVRPSwapUtil.change(solution, changeParameter);
         } else if (changeParameter.length == 8) {

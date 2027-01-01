@@ -4,10 +4,7 @@ import spock.lang.Specification
 import util.instances.TestNode
 import util.instances.TestVehicle
 import util.instances.TestXFVRPModel
-import xf.xfvrp.base.LoadType
-import xf.xfvrp.base.Node
-import xf.xfvrp.base.SiteType
-import xf.xfvrp.base.XFVRPModel
+import xf.xfvrp.base.*
 import xf.xfvrp.opt.Solution
 import xf.xfvrp.opt.construct.savings.SavingsDataBag
 import xf.xfvrp.opt.construct.savings.XFVRPSavings
@@ -41,7 +38,8 @@ class XFVRPSavingsSpec extends Specification {
 			globalIdx: 1,
 			xlong: 1,
 			ylat: 0,
-			siteType: SiteType.REPLENISH,
+			siteType: SiteType.HUB,
+			hubType: HubType.REPLENISH,
 			demand: [0, 0],
 			timeWindow: [[0,99],[2,99]]
 	).getNode()

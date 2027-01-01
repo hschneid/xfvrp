@@ -38,6 +38,12 @@ public class RouteReport {
 		summary.add(e, context);
 		eventList.add(e);
 	}
+
+	/** Records an already evaluated PDP event, including its scheduled times. */
+	public void addEvaluated(Event event) {
+		summary.addEvaluated(event);
+		eventList.add(event);
+	}
 		
 	public RouteReportSummary getSummary() {
 		return summary;

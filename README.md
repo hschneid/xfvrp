@@ -15,7 +15,7 @@ xfvrp is a fast and easy-to-use solver for Rich Vehicle Routing Problems like
 - Multiple depots
 - Heterogeneous fleet
 - Pick and delivery or backhauls
-- Replenishment sites
+- Replenishment sites and transshipment hubs for fixed PDP route presets
 - State of the art optimization heuristics
 - Presettings (i.e. packages must be loaded together or not)
 - Open route planning (start and/or end)
@@ -200,7 +200,7 @@ xfvrp.addOptType(XFVRPOptTypes.ILS);           // Final meta-heuristic
 |--------|-------------|
 | `addDepot()` | Add a depot and return a `DepotData` object for configuration |
 | `addCustomer()` | Add a customer and return a `CustomerData` object for configuration |
-| `addReplenishment()` | Add a replenishment site |
+| `addHub()` | Add a hub and return a `HubData` object; set its role with `setHubType(...)` |
 | `addVehicle()` | Add a vehicle type and return a `VehicleData` object for configuration |
 | `addCompartment(CompartmentType)` | Add a compartment type (`DELIVERY`, `PICKUP`, `MIXED`, ...) |
 | `setMetric(Metric)` | Set distance/time metric (e.g. `EucledianMetric`) |
@@ -209,6 +209,119 @@ xfvrp.addOptType(XFVRPOptTypes.ILS);           // Final meta-heuristic
 | `executeRoutePlanning()` | Execute the route planning |
 | `getReport()` | Get the planning result as `Report` |
 | `getParameters()` | Access `XFVRPParameter` for advanced settings |
+
+### Hubs
+
+```java
+xfvrp.addHub().setHubType(HubType.REPLENISH).setExternID("R1")
+     .setXlong(5.0).setYlat(50.0).setTimeWindow(60, 360);
+```
+
+`HubType.REPLENISH` allows the vehicle to unload and replenish eligible compartments.
+For a transshipment hub in a model with two compartments:
+
+```java
+xfvrp.addHub().setHubType(HubType.TRANSSHIPMENT).setExternID("T1")
+     .setXlong(5.0).setYlat(50.0).setTimeWindow(60, 360)
+     .setStorageCapacity(new float[]{12, 0}).setTransferDelay(3);
+```
+
+Transshipment hubs require one finite, nonnegative storage limit per compartment. A zero limit
+disallows storage in that compartment. The transfer delay is the minimum time from the end of
+unloading to the start of loading; it defaults to zero and excludes service time. PDP presets can
+force a one-hub transfer by putting the pickup and delivery of a shipment on separate routes.
+Hub events report their role through `getHubType()`. See the [transshipment plan](TRANSSHIPMENTS.md).
+
+### Route presets
+
+`setPredefinedSolutionString(...)` accepts comma-separated tour blocks inside `{...}`. Each
+block lists stops by external ID. VRP and PDP use the same optional `[depot|vehicle]` head:
+
+| Block | Assignment |
+|---|---|
+| `(A,B)` or `[\|](A,B)` | No assignments; use the existing preset rules. |
+| `[D1\|VAN](A,B)` | Start and end at depot `D1` with vehicle type `VAN`. |
+| `[D1\|](A,B)` | Fix the depot, let the planner select the vehicle type. |
+| `[\|VAN](A,B,D1)` | Fix the vehicle type; the depot stop at either edge specifies both ends. |
+| `['WEST\|RAMP'\|'O''Brien'](A,B)` | Single-quoted IDs can contain delimiters. Double an apostrophe inside a quoted ID. |
+
+The `|` is required if brackets are present. `depot` refers to the ID set with `addDepot().setExternID(...)`;
+`vehicle` refers to the unique name set with `addVehicle().setName(...)`. Duplicate vehicle IDs
+are input errors, even without a preset. Whitespace around unquoted head values is ignored;
+quoted values are matched exactly.
+
+A nonempty head describes one tour returning to its start depot. A depot stop may appear only
+at either edge of its stop list and must agree with the head and any other depot stop. For example,
+`[D1|VAN](A,D2)` and `[D1|VAN](A,D1,B)` are invalid. Different tours can start at different depots.
+If the head leaves the depot open, the planner uses an edge depot or the mode's default depot choice.
+
+Presets initialize the plan; they do not select a fleet heuristic. In greedy fleet planning, each
+vehicle type initializes only its eligible remaining orders and matching preset blocks. There is
+no global reservation ahead of earlier types, so valid orders can remain unplanned. Joint fleet
+planning preserves explicit vehicle assignments and assigns free tours to the first suitable type
+with remaining availability. An infeasible coupled preset is an input error. Optimizers may change
+the initialized order; the vehicle and depot bound to an existing route start remain unchanged.
+
+#### PDP transfers
+
+With the pickup `+1`, the delivery `-1`, and the transshipment hub `HA` already configured:
+
+```java
+xfvrp.getParameters().setPredefinedSolutionString("{(+1,HA),(HA,-1)}");
+xfvrp.addOptType(XFVRPOptTypes.NONE);
+```
+
+The preset uses external node IDs. In the initial plan, missing shipment endpoints are added to the
+same route as their specified counterparts; only explicitly split endpoints require a transfer. A bare hub ID
+marks a possible position for an inferred transfer, not a visit on its own.
+
+To initialize a mainline from `HA` to `HB` for shipment `1`, specify the individual operations:
+
+```java
+xfvrp.getParameters().setPredefinedSolutionString(
+    "{(+1,HA:UNLOAD:1),(HA:LOAD:1,HB:UNLOAD:1),(HB:LOAD:1,-1)}");
+```
+
+`hub:LOAD:shipment` and `hub:UNLOAD:shipment` use the hub's external ID and the shipment ID
+set with `setShipID(...)`. The hub ID in these markers cannot contain `:`. Operations keep their
+preset order in the initial plan, including on mainline routes without customer stops. For a shipment with explicit
+operations, both customer endpoints must be on different preset routes and every handoff must
+have one unload and one load at the same hub on different routes. The planner does not infer
+missing operations for that shipment.
+
+Use route heads to specify different depots and vehicle types for those same legs:
+
+```java
+xfvrp.getParameters().setPredefinedSolutionString("""
+    {[WEST|VAN](+1,HA:UNLOAD:1),
+     [CENTRAL|TRUCK](HA:LOAD:1,HB:UNLOAD:1),
+     [EAST|SPRINTER](HB:LOAD:1,-1)}
+    """);
+```
+
+For a fully specified transfer chain in a preset with assignments, XFVRP checks the actual legs;
+the same vehicle type does not also need to be able to deliver the shipment directly. Transfer
+presets without assignments can also use the shared fleet path. Inputs with PDP shipments and
+transshipment points require all selected optimizers to support transfers.
+
+#### PDP shipment search
+
+```java
+xfvrp.addOptType(XFVRPOptTypes.PDP_SHIPMENT_MOVE);
+```
+
+`PDP_SHIPMENT_MOVE` supports single-type PDP and transshipments, but not heterogeneous-fleet
+optimization. It searches whole-shipment moves in the existing route slots. Moves with
+a positive gain in the existing optimization metric are tried in descending gain order. The first
+move that improves the full evaluation and satisfies the route, fleet, and hub constraints is
+accepted. Coupled tours are kept together in the report. The optimizer uses the ordinary local-search
+loop; transfer inputs do not use route splitting.
+
+The optimizer checks `setMaxRunningTimeInSec(...)` between search iterations; an enumeration
+already in progress is not interrupted, so the time limit can be exceeded.
+With no optimizer selected, or with only `XFVRPOptTypes.NONE`, this pass does not run.
+`PDP_RELOCATE2` and `PDP_ILS` remain available for classical PDP without transshipment points.
+The input check rejects incompatible optimizers before XFVRP reads the travel metric.
 
 ### Compartment Types
 
@@ -232,9 +345,43 @@ xfvrp.addOptType(XFVRPOptTypes.ILS);           // Final meta-heuristic
 | `setUnloadingTimeAtDepot(boolean)` | `false` | Consider unloading time at depot |
 | `setNbrOfILSLoops(int)` | `50` | Number of ILS iterations |
 | `setMaxRunningTimeInSec(long)` | unlimited | Maximum running time for optimization |
-| `setWithPDP(boolean)` | `false` | Enable Pickup-and-Delivery mode |
-| `setPredefinedSolutionString(String)` | `null` | Predefined initial solution `{(id,id,...),(id,...)}` |
-| `setMixedFleetHeuristic(IMixedFleetHeuristic)` | default | Custom mixed fleet heuristic |
+| `setWithPDP(boolean)` | deprecated | Retained for source compatibility; planning mode is inferred from customer ShipIDs |
+| `setForceHeterogeneousFleet(boolean)` | `false` | Force joint fleet planning, overriding automatic selection; no splitting |
+| `setPredefinedSolutionString(String)` | `null` | Route preset; optional assignments `{[depot\|vehicle](id,id,...),(id,...)}` |
+
+### Fleet planning
+
+`FleetOptimizationSelector` selects from checked input, not from presets:
+
+The selector returns `IMixedFleetHeuristic`. Only the concrete NoFleet, Default, and Heterogeneous
+heuristics implement this interface; each directly extends the single `MixedFleetHeuristicBase`,
+which exposes protected helpers only. The former InTurn heuristic has been removed.
+
+| Input | Heuristic | Splitting |
+|---|---|---|
+| Force parameter enabled | `HeterogeneousFleetHeuristic` | Never |
+| One imported vehicle type | `NoFleetHeuristic` | Classical VRP/PDP only, if the optimizer supports it |
+| Multiple types, no transshipment points | `DefaultMixedFleetHeuristic` | Classical VRP/PDP only, if supported |
+| Multiple types with transshipment points | `HeterogeneousFleetHeuristic` | Never |
+
+`REPLENISH` hubs do not affect this selection. A vehicle type may have multiple available units.
+The default heuristic is greedy and retains its existing type priority and route ranking. Joint
+planning creates one shared, vehicle-bound model and a trivial initial plan; it does not perform a
+separate search over fleet combinations. All selected optimizers are executed once in order; an
+ILS optimizer performs its own internal iteration.
+
+Customer ShipIDs enable PDP even if `setWithPDP(...)` was not called. Each nonblank ID must have
+exactly one pickup and one delivery with finite, opposite quantities in every compartment.
+Malformed shipments are input errors; valid but infeasible or unavailable orders can remain
+unplanned. Independent pickup/delivery customers without ShipIDs are VRPPD, not PDP. In a PDP
+input, customers without a shipment are excluded. Unplanned/excluded orders are reported in
+`report.getErrors()`, without artificial routes or an `INVALID` vehicle.
+
+Optimizer capabilities are declared by `supportsPDP`, `supportsTransshipments`, and
+`supportsHeterogeneousFleet`, alongside `isSplittable`. Every optimizer selected for a PDP input
+with transshipment points must support transfers, even if the initial plan is direct. The forced
+joint path requires heterogeneous-fleet support also for one type. `NONE` supports all paths;
+ordinary route optimizers are not implicitly made fleet-aware.
 
 ### Report
 
@@ -262,6 +409,9 @@ As a general purpose solver, XFVRP is not fully compatible with single problem s
 ## Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request. For major changes, please open an issue first to discuss what you would like to change.
+
+Follow the [XFVRP coding guidelines](AGENTS.md) for architecture, performance, and tests.
+The [transshipment design and roadmap](TRANSSHIPMENTS.md) describe what is implemented and what is still open.
 
 1. Fork the repository
 2. Create your feature branch (`git checkout -b feature/my-feature`)

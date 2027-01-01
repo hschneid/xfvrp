@@ -31,6 +31,9 @@ import java.util.Random;
 public abstract class XFVRPOptBase extends XFVRPBase<XFVRPModel> {
 
     public boolean isSplittable = false;
+    public boolean supportsPDP = false;
+    public boolean supportsTransshipments = false;
+    public boolean supportsHeterogeneousFleet = false;
     protected Random rand = new Random(1234);
     protected EvaluationService evaluationService = new EvaluationService();
 
@@ -55,11 +58,21 @@ public abstract class XFVRPOptBase extends XFVRPBase<XFVRPModel> {
         return evaluationService.check(solution);
     }
 
-    /**
-     * Processes a check evaluation for two routes.
-     */
-    public Quality check(Solution solution, int routeIdxA, int routeIdxB) throws XFVRPException {
-        return evaluationService.check(solution, routeIdxA, routeIdxB);
+    /** Evaluates one changed independent route. */
+    public Quality check(Solution solution, int routeIdx) throws XFVRPException {
+        return evaluationService.check(solution, routeIdx);
+    }
+
+    /** Evaluates the listed changed independent routes. */
+    public Quality check(Solution solution, int... routeIndices) throws XFVRPException {
+        // With transfers, we currently have no fast evaluation. All routes must be evaluated.
+        if(solution.hasTransfers()) {
+            for (int routeIdx : routeIndices) {
+                solution.invalidateRouteQuality(routeIdx);
+            }
+            return evaluationService.check(solution);
+        }
+        return evaluationService.check(solution, routeIndices);
     }
 
     public Random getRandom() {

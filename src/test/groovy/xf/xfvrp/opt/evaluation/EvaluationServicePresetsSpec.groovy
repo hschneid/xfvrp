@@ -376,7 +376,7 @@ class EvaluationServicePresetsSpec extends Specification {
 		List<CompartmentType> types = new ArrayList<>()
 		CompartmentInitializer.check(nodes, types, new Vehicle[]{v})
 
-		return new ModelBuilder().build(nodes, types.toArray(new CompartmentType[0]), v, metric, parameter, new StatusManager())
+        return new ModelBuilder().build(nodes, types.toArray(new CompartmentType[0]), v, metric, parameter, new StatusManager(), null)
 	}
 	
 	XFVRPModel initMultiDepotScenAbstract(Vehicle v, int[] presetBlocks, int[] presetRanks, int[] presetPos, int[] presetDepots) {

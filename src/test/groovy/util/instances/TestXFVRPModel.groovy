@@ -41,7 +41,7 @@ class TestXFVRPModel {
                 .sorted(Comparator.comparing({Node f -> f.externID}))
                 .collect(Collectors.toList())
         nodes.addAll(nodeArr.toList().stream()
-                .filter(f -> f.getSiteType() == SiteType.REPLENISH)
+                .filter(f -> f.getSiteType() == SiteType.HUB)
                 .sorted(Comparator.comparing({Node f -> f.externID}))
                 .collect(Collectors.toList()))
         nodes.addAll(nodeArr.toList().stream()
@@ -60,7 +60,7 @@ class TestXFVRPModel {
                 vehicle,
                 metric,
                 parameter,
-                new StatusManager()
+                new StatusManager(), null
         )
     }
 
@@ -71,7 +71,8 @@ class TestXFVRPModel {
                 metric,
                 optMetric,
                 vehicle,
-                parameter
+                parameter,
+                null
         )
     }
 }

@@ -32,11 +32,12 @@ public class XFVRPSavings extends XFVRPOptBase {
     }
 
     /**
-     * Executes the Savings routing
+     * Executes the Savings routing by merging customer routes.
+     * A prepared input solution starts with a depot.
      */
     @Override
     public Solution execute(Solution solution) throws XFVRPException {
-        final Node depot = solution.getRoutes()[0][0];
+        var depot = solution.getRoutes()[0][0];
 
         SavingsDataBag dataBag = buildRoutes(solution);
 
@@ -291,9 +292,7 @@ public class XFVRPSavings extends XFVRPOptBase {
             }
         }
 
-        NormalizeSolutionService.normalizeRouteWithCleanup(newSolution);
-
-        return newSolution;
+        return NormalizeSolutionService.finishOptimization(newSolution);
     }
 
     private void handleOverhangingRoutes(Node depot, SavingsDataBag dataBag) {

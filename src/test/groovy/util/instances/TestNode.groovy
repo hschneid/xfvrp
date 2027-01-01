@@ -1,9 +1,6 @@
 package util.instances
 
-import xf.xfvrp.base.InvalidReason
-import xf.xfvrp.base.LoadType
-import xf.xfvrp.base.Node
-import xf.xfvrp.base.SiteType
+import xf.xfvrp.base.*
 import xf.xfvrp.base.preset.BlockNameConverter
 
 class TestNode {
@@ -11,6 +8,7 @@ class TestNode {
 	int globalIdx = 0
 	String externID = ""
 	SiteType siteType = SiteType.CUSTOMER
+	HubType hubType
 	float xlong = 0
 	float ylat = 0
 	int geoId = 0
@@ -36,6 +34,8 @@ class TestNode {
 				globalIdx,
 				externID,
 				siteType,
+				hubType,
+				null,
 				xlong,
 				ylat,
 				geoId,

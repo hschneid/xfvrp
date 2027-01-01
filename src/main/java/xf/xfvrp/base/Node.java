@@ -42,6 +42,10 @@ public class Node implements Cloneable {
 	private final LoadType loadType;
 	private final float xlong, ylat;
 	private SiteType siteType;
+	private final HubType hubType;
+	private final TransshipmentProfile transshipmentProfile;
+	private final String transferId;
+	private final Vehicle vehicle;
 
 	private float[] demand;
 
@@ -80,6 +84,10 @@ public class Node implements Cloneable {
 		demand = new float[1];
 
 		loadType = LoadType.DELIVERY;
+		hubType = null;
+		transshipmentProfile = null;
+		transferId = null;
+		vehicle = null;
 		xlong = 0;
 		ylat = 0;
 		timeWindowArr = new float[0][0];
@@ -92,8 +100,8 @@ public class Node implements Cloneable {
 	}
 
 	/**
-	 * Node constructor
-	 * All external data of a node are set here.
+	 * Node constructor. All external data of a node are set here.
+	 * Hub nodes use the constructor that accepts an explicit hub type.
 	 */
 	public Node(
 			int globalIdx,
@@ -111,9 +119,54 @@ public class Node implements Cloneable {
 			String shipID,
 			int maxNbrOfRoutes
 			) {
+		this(globalIdx, externID, siteType, null, null, xlong, ylat, geoId, demand, timeWindow,
+				serviceTime, serviceTimeForSite, loadType, presetBlockRank, shipID, maxNbrOfRoutes);
+	}
+
+	/**
+	 * Creates a node with its site and load characteristics. Only hubs have a hub type,
+	 * and a transshipment profile is required for transshipment hubs only.
+	 */
+	public Node(
+			int globalIdx,
+			String externID,
+			SiteType siteType,
+			HubType hubType,
+			TransshipmentProfile transshipmentProfile,
+			float xlong,
+			float ylat,
+			int geoId,
+			float[] demand,
+			float[][] timeWindow,
+			float serviceTime,
+			float serviceTimeForSite,
+			LoadType loadType,
+			int presetBlockRank,
+			String shipID,
+			int maxNbrOfRoutes
+	) {
+		this(globalIdx, externID, siteType, hubType, transshipmentProfile, xlong, ylat, geoId, demand,
+				timeWindow, serviceTime, serviceTimeForSite, loadType, presetBlockRank, shipID, maxNbrOfRoutes, null, null);
+	}
+
+	private Node(int globalIdx, String externID, SiteType siteType, HubType hubType,
+				 TransshipmentProfile transshipmentProfile, float xlong, float ylat, int geoId, float[] demand,
+				 float[][] timeWindow, float serviceTime, float serviceTimeForSite, LoadType loadType,
+				 int presetBlockRank, String shipID, int maxNbrOfRoutes, String transferId, Vehicle vehicle) {
+		if ((siteType == SiteType.HUB) != (hubType != null)) {
+			throw new IllegalArgumentException("A hub type must be provided for hub sites only.");
+		}
+		if ((hubType == HubType.TRANSSHIPMENT) != (transshipmentProfile != null)) {
+			throw new IllegalArgumentException("A transshipment profile must be provided for transshipment hubs only.");
+		}
+
 		this.globalIdx = globalIdx;
 		this.externID = externID;
 		this.siteType = siteType;
+		this.hubType = hubType;
+		this.transshipmentProfile = transshipmentProfile;
+		this.transferId = transferId;
+		this.vehicle = vehicle;
 		this.demand = demand;
 		this.timeWindowArr = timeWindow;
 		this.serviceTime = serviceTime;
@@ -125,6 +178,59 @@ public class Node implements Cloneable {
 		this.presetBlockRank = presetBlockRank;
 		this.shipID = shipID;
 		this.maxNbrOfRoutes = maxNbrOfRoutes;
+	}
+
+	/** Copies a physical depot as the start of a new route with a fixed vehicle type. */
+	public Node createRouteStart(int routeDepotId, Vehicle vehicle) {
+		if (getSiteType() != SiteType.DEPOT || this.vehicle != null) {
+			throw new IllegalArgumentException("A new route start requires an unassigned depot node.");
+		}
+		var start = new Node(globalIdx, externID, siteType, null, null, xlong, ylat, geoId, demand.clone(),
+				timeWindowArr, serviceTime, serviceTimeForSite, loadType, presetBlockRank, shipID, maxNbrOfRoutes,
+				null, Objects.requireNonNull(vehicle));
+		start.setIdx(idx);
+		start.setDepotId(routeDepotId);
+		return start;
+	}
+
+	/** Returns the fixed vehicle type of this route start, or null for ordinary nodes. */
+	public Vehicle getVehicle() {
+		return vehicle;
+	}
+
+	/**
+	 * Creates a route operation at this transshipment site using the quantity, direction
+	 * and service duration of a customer endpoint. The operation uses this site's metric
+	 * index and windows; its matching operation on another route must use the same key.
+	 */
+	public Node createTransferOperation(String id, Node endpoint) {
+		if (getHubType() != HubType.TRANSSHIPMENT || transferId != null) {
+			throw new IllegalArgumentException("Transfer operations require a transshipment site.");
+		}
+		if (id == null || id.isBlank() || endpoint.getSiteType() != SiteType.CUSTOMER
+				|| endpoint.getShipID() == null || endpoint.getShipID().isBlank()
+				|| (endpoint.loadType != LoadType.PICKUP && endpoint.loadType != LoadType.DELIVERY)) {
+			throw new IllegalArgumentException("A transfer operation requires a key and a PDP shipment endpoint.");
+		}
+		var op = new Node(globalIdx, externID, siteType, hubType, transshipmentProfile, xlong, ylat, geoId,
+				endpoint.demand.clone(), timeWindowArr, endpoint.serviceTime, serviceTimeForSite,
+				endpoint.loadType, 0, endpoint.shipID, maxNbrOfRoutes, id, null);
+		op.setIdx(idx);
+		op.setShipmentIdx(endpoint.shipmentIdx);
+		return op;
+	}
+
+	/** Returns the shared key of a planned transfer operation, or {@code null} for other nodes. */
+	public String getTransferId() {
+		if (siteType != SiteType.HUB) {
+			return null;
+		}
+		return transferId;
+	}
+
+	/** Returns whether a node serves a customer or performs a planned transfer, rather than marking a site. */
+	public boolean isServiceStop() {
+		return siteType == SiteType.CUSTOMER || getTransferId() != null;
 	}
 
 	/**
@@ -148,8 +254,43 @@ public class Node implements Cloneable {
 		return siteType;
 	}
 
-	public void setSiteType(SiteType t){
+	/**
+	 * Changes the site classification, for example for a pause copied from a route node.
+	 * A node without a hub type cannot be changed to a hub.
+	 */
+	public void setSiteType(SiteType t) {
+		if (t == SiteType.HUB && hubType == null) {
+			throw new IllegalArgumentException("A hub site requires a hub type.");
+		}
 		this.siteType = t;
+	}
+
+	/**
+	 * Returns the hub role, or {@code null} for other sites, including pauses copied from hubs.
+	 */
+	public HubType getHubType() {
+		if (siteType != SiteType.HUB) {
+			return null;
+		}
+		return hubType;
+	}
+
+	/**
+	 * Returns the hub's storage and availability settings, or {@code null} if this node
+	 * is not a transshipment hub, including a pause copied from a hub.
+	 */
+	public TransshipmentProfile getTransshipmentProfile() {
+		if (siteType != SiteType.HUB) {
+			return null;
+		}
+		return transshipmentProfile;
+	}
+
+	/**
+	 * Returns whether this node resets or replenishes eligible compartments during a visit.
+	 */
+	public boolean isReplenishHub() {
+		return siteType == SiteType.HUB && hubType == HubType.REPLENISH;
 	}
 
 	/**
@@ -240,6 +381,18 @@ public class Node implements Cloneable {
 
 		// If no time window can hold the given time, than return the last time window
 		return timeWindowArr[timeWindowArr.length - 1];
+	}
+
+	/** Finds the first start that fits the entire operation, or infinity if no window can fit it. */
+	public float findServiceStart(float earliest, float duration) {
+		var best = Float.POSITIVE_INFINITY;
+		for (var window : timeWindowArr) {
+			var start = Math.max(earliest, window[0]);
+			if (start + duration <= window[1]) {
+				best = Math.min(start, best);
+			}
+		}
+		return best;
 	}
 
 	public int getDepotId() {
@@ -378,11 +531,19 @@ public class Node implements Cloneable {
 		if (this == o) return true;
 		if (o == null || getClass() != o.getClass()) return false;
 		Node node = (Node) o;
+		if (transferId != null || node.transferId != null) {
+			if (!Objects.equals(transferId, node.transferId) || loadType != node.loadType) {
+				return false;
+			}
+		}
 		return idx == node.idx && globalIdx == node.globalIdx && externID.equals(node.externID);
 	}
 
 	@Override
 	public int hashCode() {
+		if (transferId != null) {
+			return Objects.hash(externID, idx, globalIdx, transferId, loadType);
+		}
 		return Objects.hash(externID, idx, globalIdx);
 	}
 

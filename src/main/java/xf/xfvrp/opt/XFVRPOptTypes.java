@@ -8,6 +8,7 @@ import xf.xfvrp.opt.construct.savings.XFVRPSavings;
 import xf.xfvrp.opt.improve.XFVRPNoOpt;
 import xf.xfvrp.opt.improve.ils.XFPDPILS;
 import xf.xfvrp.opt.improve.ils.XFVRPILS;
+import xf.xfvrp.opt.improve.routebased.move.XFPDPShipmentMove;
 import xf.xfvrp.opt.improve.routebased.move.XFPDPSingleMove;
 import xf.xfvrp.opt.improve.routebased.move.XFVRPSegmentMove;
 import xf.xfvrp.opt.improve.routebased.move.XFVRPSingleMove;
@@ -52,5 +53,6 @@ public class XFVRPOptTypes {
     // Pickup & Delivery - Improvement heuristics - Neighborhood search
     public static XFVRPOptType PDP_CHEAPEST_INSERT = new XFVRPOptType(XFPDPFirstBestInsert.class);
     public static XFVRPOptType PDP_RELOCATE2 = new XFVRPOptType(XFPDPSingleMove.class);
+    public static XFVRPOptType PDP_SHIPMENT_MOVE = new XFVRPOptType(XFPDPShipmentMove.class);
     public static XFVRPOptType PDP_ILS = new XFVRPOptType(XFPDPILS.class);
 }

@@ -37,10 +37,6 @@ public class XFVRPMoveSearchUtil {
      * Searches improving move steps from srcRtIdx to dstRtIdx (one direction).
      * This method does NOT search the reverse direction.
      */
-    public static void searchDirectedRoutePair(Solution solution, Queue<float[]> improvingSteps, int srcRtIdx, int dstRtIdx, int maxSegmentLength, boolean isInvertationActive) {
-        searchDirectedRoutePair(new RouteSearchContext(solution), improvingSteps, srcRtIdx, dstRtIdx, maxSegmentLength, isInvertationActive);
-    }
-
     public static void searchDirectedRoutePair(RouteSearchContext context, Queue<float[]> improvingSteps, int srcRtIdx, int dstRtIdx, int maxSegmentLength, boolean isInvertationActive) {
         if (maxSegmentLength <= 0) return;
         Node[][] routes = context.getRoutes();

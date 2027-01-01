@@ -9,6 +9,7 @@ import xf.xfvrp.base.*
 import xf.xfvrp.base.fleximport.CustomerData
 import xf.xfvrp.opt.Solution
 import xf.xfvrp.opt.improve.routebased.RouteEdgeDistances
+import xf.xfvrp.opt.improve.routebased.RouteSearchContext
 import xf.xfvrp.opt.improve.routebased.move.XFPDPMoveSearchUtil
 import xf.xfvrp.opt.improve.routebased.move.XFPDPSingleMove
 
@@ -32,7 +33,7 @@ class XFPDPRelocateExtSpec extends Specification {
 		def sol = Helper.set(model, [nd, n[1], n[2], nd, n[3], n[4], nd] as Node[])
 
 		when:
-		def impList = service.search(sol)
+		def impList = service.search(new RouteSearchContext(sol))
 
 		then:
 		impList.count({f -> match(f, [7.0, 0.0, 1.0, 1.0, 2.0, 1.0, 1.0, 0.0])}) == 1

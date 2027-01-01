@@ -7,6 +7,7 @@ import util.instances.TestVehicle
 import util.instances.TestXFVRPModel
 import xf.xfvrp.base.*
 import xf.xfvrp.base.exception.XFVRPException
+import xf.xfvrp.opt.Solution
 
 class EvaluationServiceStructureSpec extends Specification {
 
@@ -21,7 +22,8 @@ class EvaluationServiceStructureSpec extends Specification {
 
 	def nr = new TestNode(
 			externID: "REP",
-			siteType: SiteType.REPLENISH,
+			siteType: SiteType.HUB,
+			hubType: HubType.REPLENISH,
 			demand: [0, 0],
 			timeWindow: [[0,99],[2,99]]
 	).getNode()
@@ -86,6 +88,43 @@ class EvaluationServiceStructureSpec extends Specification {
 
 		then:
 		result != null
+	}
+
+	def "Reevaluates three selected routes and saves a repeated slot only once for undo"() {
+		given:
+		def vehicle = new TestVehicle(name: 'V1', capacity: [3, 3]).getVehicle()
+		def model = initScen1(vehicle, LoadType.DELIVERY)
+		def n = model.nodes
+		def solution = new Solution(model)
+		[n[2], n[3], n[4]].each { solution.addRoute([nd, it, nd] as Node[]) }
+		solution.addRoute([nd, nd] as Node[])
+		def baseline = service.check(solution)
+		def original = solution.routes.clone()
+		def costs = solution.routeQualities*.cost
+		def unaffected = solution.routeQualities[0]
+		solution.setRoute(1, [nd, n[4], nd] as Node[])
+		solution.setRoute(2, [nd, nd] as Node[])
+		solution.setRoute(3, [nd, n[3], nd] as Node[])
+		def reference = solution.copy()
+		def expected = service.check(reference)
+
+		when:
+		def partial = service.check(solution, 2, 3, 2, 1)
+
+		then:
+		partial.cost == expected.cost
+		partial.penalty == expected.penalty
+		solution.routeQualities*.cost == reference.routeQualities*.cost
+		solution.routeQualities[0].is(unaffected)
+
+		when:
+		(1..3).each { solution.setRoute(it, original[it]) }
+		solution.resetQualities()
+
+		then:
+		solution.routeQualities*.cost == costs
+		solution.quality.cost == baseline.cost
+		solution.quality.penalty == baseline.penalty
 	}
 
 	XFVRPModel initScen1(Vehicle v, LoadType loadType) {

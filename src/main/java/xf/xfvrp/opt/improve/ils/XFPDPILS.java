@@ -15,11 +15,15 @@ import xf.xfvrp.opt.improve.routebased.move.XFPDPSingleMove;
  * <p>
  * Optimization procedure for iterative local search
  * <p>
- * Three local search procedures with adaptive randomized variable neighborhood selection.
+ * Improves pickup-and-delivery routes using pair relocations after perturbation.
  *
  * @author hschneid
  */
 public class XFPDPILS extends XFILS {
+
+    public XFPDPILS() {
+        supportsPDP = true;
+    }
 
     /*
      * (non-Javadoc)
@@ -33,7 +37,9 @@ public class XFPDPILS extends XFILS {
         optPropArr = new double[]{
                 1
         };
-        randomChangeService = new XFPDPRandomChangeService();
+        randomChangeService = solution.getModel().getParameter().isPDPShawRemovalEnabled()
+                ? new XFPDPShawRemovalService()
+                : new XFPDPRandomChangeService();
 
         return super.execute(solution);
     }

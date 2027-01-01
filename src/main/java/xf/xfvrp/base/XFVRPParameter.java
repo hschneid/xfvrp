@@ -1,8 +1,5 @@
 package xf.xfvrp.base;
 
-import xf.xfvrp.opt.fleetmix.DefaultMixedFleetHeuristic;
-import xf.xfvrp.opt.fleetmix.IMixedFleetHeuristic;
-
 import java.io.Serializable;
 
 /** 
@@ -24,6 +21,7 @@ public class XFVRPParameter implements Serializable {
 	private static final long serialVersionUID = 8822219362823890492L;
 	
 	private boolean allowsRouteSplitting = false;
+	private boolean forceHeterogeneousFleet;
 
 	/* 
 	 * Parameters for Open VRP
@@ -54,19 +52,19 @@ public class XFVRPParameter implements Serializable {
 	 */
 	private int nbrOfILSLoops = 50;
 	private long maxRunningTimeInSec = Long.MAX_VALUE;
+	private boolean pdpShawRemovalEnabled = false;
 	
 	/*
 	 * Parameter for planning a pickup-and-delivery problem (dial-a-ride)
 	 */
 	private boolean isWithPDP = false;
 	
-	IMixedFleetHeuristic mixedFleetHeuristic = new DefaultMixedFleetHeuristic();
-	
 	/**
 	 * Reset of all parameters to default value
 	 */
 	public void clear() {
 		allowsRouteSplitting = false;
+		forceHeterogeneousFleet = false;
 		openRouteAtStart = false;
 		openRouteAtEnd = false;
 		loadingTimeAtDepot = false;
@@ -75,6 +73,7 @@ public class XFVRPParameter implements Serializable {
 		predefinedSolutionString = null;
 		nbrOfILSLoops = 50;
 		maxRunningTimeInSec = Long.MAX_VALUE;
+		pdpShawRemovalEnabled = false;
 	}
 
 	/**
@@ -128,9 +127,11 @@ public class XFVRPParameter implements Serializable {
 	/**
 	 * Insert a node sequence, which will be used to generate an initial solution.
 	 * Multiple patterns can be given. A Node-Id must be given in node sequence as
-	 * external id. In patterns an ID must be unique.
+	 * external id. A block can start with {@code [depot|vehicle]} to fix its depot
+	 * and vehicle type by their imported IDs. Either field may be empty. Single
+	 * quotes protect delimiters in IDs; two quotes inside a quoted ID represent one apostrophe.
 	 *
-	 * @param predefinedSolutionString Format: {(Node-Id,Node-Id,...),(...)}
+	 * @param predefinedSolutionString Format: {@code {(A,B),(C,D)}} or {@code {[D1|VAN](A,B),(C,D)}}
 	 */
 	public final void setPredefinedSolutionString(String predefinedSolutionString) {
 		this.predefinedSolutionString = predefinedSolutionString;
@@ -184,6 +185,18 @@ public class XFVRPParameter implements Serializable {
 	public void setNbrOfILSLoops(int nbrOfLoops) {
 		this.nbrOfILSLoops = nbrOfLoops;
 	}
+
+	public boolean isPDPShawRemovalEnabled() {
+		return pdpShawRemovalEnabled;
+	}
+
+	/**
+	 * Selects Shaw removal and repair for PDP ILS instead of random pair relocations.
+	 * The default is false; this setting does not affect non-PDP ILS.
+	 */
+	public void setPDPShawRemovalEnabled(boolean enabled) {
+		pdpShawRemovalEnabled = enabled;
+	}
 	
 	/**
 	 * 
@@ -197,8 +210,19 @@ public class XFVRPParameter implements Serializable {
 	 * 
 	 * @param isWithPDP
 	 */
+	@Deprecated
 	public void setWithPDP(boolean isWithPDP) {
 		this.isWithPDP = isWithPDP;
+	}
+
+	/** Returns whether joint fleet planning overrides automatic heuristic selection. */
+	public boolean isForceHeterogeneousFleet() {
+		return forceHeterogeneousFleet;
+	}
+
+	/** Forces joint fleet planning without route splitting, even for a single vehicle type. */
+	public void setForceHeterogeneousFleet(boolean force) {
+		forceHeterogeneousFleet = force;
 	}
 
 	/**
@@ -215,11 +239,4 @@ public class XFVRPParameter implements Serializable {
 		this.maxRunningTimeInSec = maxRunningTimeInSec;
 	}
 	
-	public IMixedFleetHeuristic getMixedFleetHeuristic() {
-		return mixedFleetHeuristic;
-	}
-	
-	public void setMixedFleetHeuristic(IMixedFleetHeuristic mixedFleetHeuristic) {
-		this.mixedFleetHeuristic = mixedFleetHeuristic;
-	}
 }

@@ -11,16 +11,5 @@ import xf.xfvrp.base.compartment.CompartmentType;
  * This source code is licensed under the MIT License (MIT) found in the
  * LICENSE file in the root directory of this source tree.
  **/
-public class RoutingDataBag {
-
-	Node[] nodes;
-	CompartmentType[] compartmentTypes;
-	Vehicle vehicle;
-
-	public RoutingDataBag(Node[] nodes, CompartmentType[] compartmentTypes, Vehicle vehicle) {
-		this.nodes = nodes;
-		this.compartmentTypes = compartmentTypes;
-		this.vehicle = vehicle;
-	}
-
-}
+/** The sites and vehicle of a single routing callback. */
+public record RoutingDataBag(Node[] nodes, CompartmentType[] compartmentTypes, Vehicle vehicle) {}

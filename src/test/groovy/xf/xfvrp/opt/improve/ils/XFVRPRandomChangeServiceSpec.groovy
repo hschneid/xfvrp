@@ -162,6 +162,23 @@ class XFVRPRandomChangeServiceSpec extends Specification {
 		choice.dstPos == 5
 	}
 
+	def "Choose Dst skips an unused slot but still accepts an empty depot route"() {
+		given:
+		def model = initBase([0, 0, 0, 0] as int[], [0, 0, 0, 0] as int[])
+		def n = model.nodes
+		def sol = Helper.set(model, [nd, n[2], n[3], n[4], n[5], nd] as Node[])
+		sol.deleteRoute(1)
+		def choice = new Choice(srcRouteIdx: 0, srcPos: 1)
+		random.nextInt(_) >>> [1, 2, 0]
+
+		when:
+		service.chooseDst(choice, sol)
+
+		then:
+		choice.dstRouteIdx == 2
+		choice.dstPos == 1
+	}
+
 	def "Choose Dst - With blocks"() {
 		def model = initBase([0, 0, 1, 1] as int[], [0, 0, 0, 0] as int[])
 		def n = model.getNodes()

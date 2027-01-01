@@ -1,5 +1,6 @@
 package xf.xfvrp.report;
 
+import xf.xfvrp.base.HubType;
 import xf.xfvrp.base.LoadType;
 import xf.xfvrp.base.Node;
 import xf.xfvrp.base.SiteType;
@@ -33,7 +34,9 @@ public class Event {
 	private float[] amounts;
 
 	private LoadType loadType = LoadType.UNDEF;
-	private SiteType siteType;
+	private final SiteType siteType;
+	private final HubType hubType;
+	private final String transferId;
 	
 	private float arrival = 0;
 	private float departure = 0;
@@ -42,12 +45,18 @@ public class Event {
 	
 	private float delay = 0;
 	
+	/**
+	 * Starts a report event from a route node. Hub events retain their hub role;
+	 * customer, depot and pause events do not have one.
+	 */
 	public Event(Node node) {
 		super();
 		this.id = node.getExternID();
 		this.shipId = node.getShipID();
 		
 		this.siteType = node.getSiteType();
+		this.hubType = node.getHubType();
+		this.transferId = node.getTransferId();
 
 		amounts = node.getDemand();
 	}
@@ -86,6 +95,21 @@ public class Event {
 		return siteType;
 	}
 	
+	/** Returns the role of a hub event, or {@code null} for all other sites. */
+	public HubType getHubType() {
+		return hubType;
+	}
+
+	/** Returns the shared key of a transfer, or {@code null} for other events. */
+	public String getTransferId() {
+		return transferId;
+	}
+
+	/** Returns the beginning of service, excluding waiting time. */
+	public float getServiceStart() {
+		return departure - service;
+	}
+
 	/**
 	 * 
 	 * @return

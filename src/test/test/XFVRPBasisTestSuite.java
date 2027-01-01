@@ -2,6 +2,7 @@ package test;
 
 import org.junit.Test;
 import xf.xfvrp.XFVRP;
+import xf.xfvrp.base.HubType;
 import xf.xfvrp.base.LoadType;
 import xf.xfvrp.base.metric.EucledianMetric;
 import xf.xfvrp.base.monitor.DefaultStatusMonitor;
@@ -473,7 +474,7 @@ public class XFVRPBasisTestSuite {
 			{
 				XFVRP v = createXFVRPEuclead();
 				addDepot(v, "DEP", 0, 0);
-				v.addReplenishment().setExternID("REP").setXlong(0).setYlat(5);
+				v.addHub().setHubType(HubType.REPLENISH).setExternID("REP").setXlong(0).setYlat(5);
 				v.addVehicle().setName("VV").setCapacity(new float[]{1,0,0}).setMaxRouteDuration(30).setFixCost(10);
 				v.addCustomer().setExternID("1").setXlong(5).setYlat(5).setDemand(new float[]{1,0,0});
 				v.addCustomer().setExternID("2").setXlong(-5).setYlat(5).setDemand(new float[]{1,0,0});
@@ -491,8 +492,8 @@ public class XFVRPBasisTestSuite {
 				addDepot(v, "DEP", 0, 0);
 				addDepot(v, "DEP2", 5, 5);
 				v.addVehicle().setName("VV").setCapacity(new float[]{5,0,0});
-				v.addReplenishment().setExternID("REP").setXlong(0).setYlat(10);
-				v.addReplenishment().setExternID("REP2").setXlong(10).setYlat(10);
+				v.addHub().setHubType(HubType.REPLENISH).setExternID("REP").setXlong(0).setYlat(10);
+				v.addHub().setHubType(HubType.REPLENISH).setExternID("REP2").setXlong(10).setYlat(10);
 				
 				for (int i = 0; i < 10; i++) {
 					double x = 0 + 10 * Math.cos(Math.PI /11*i);

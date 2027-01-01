@@ -16,23 +16,28 @@ public class MixedCompartmentLoad implements CompartmentLoad {
 
     private final int compartmentIdx;
     private final boolean isReplenished;
+    private final boolean signedDemands;
 
     private float load;
     private float maxCommonLoad;
 
     public MixedCompartmentLoad(int compartmentIdx, boolean isReplenished) {
+        this(compartmentIdx, isReplenished, false);
+    }
+
+    MixedCompartmentLoad(int compartmentIdx, boolean isReplenished, boolean signedDemands) {
         this.compartmentIdx = compartmentIdx;
         this.isReplenished = isReplenished;
+        this.signedDemands = signedDemands;
     }
 
     @Override
     public void addAmount(float[] demand, LoadType loadType) {
-        if(loadType == LoadType.PICKUP || loadType == LoadType.PRELOAD_AT_DEPOT) {
+        if(loadType == LoadType.PICKUP || loadType == LoadType.PRELOAD_AT_DEPOT ||
+                (signedDemands && loadType == LoadType.DELIVERY)) {
             load += demand[compartmentIdx];
             maxCommonLoad = Math.max(load, maxCommonLoad);
-        }
-
-        if(loadType == LoadType.DELIVERY) {
+        } else if(loadType == LoadType.DELIVERY) {
             load -= demand[compartmentIdx];
         }
     }

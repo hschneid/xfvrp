@@ -45,14 +45,15 @@ public class XFVRPData extends XFVRPBase {
     }
 
     /**
-     * Akquire a replenish data object to insert data for
-     * a new replenishing depot. The next call of this method will
-     * finalize the before akquired replenish data object.
+     * Returns a hub data object for configuring a new hub location. Calling this method again
+     * finalizes the previously acquired hub data object. Set its role before planning:
+     * replenish hubs can reset eligible compartments; transshipment hubs are candidate
+     * locations until transfer planning is supported.
      *
-     * @return Replenish data object
+     * @return the data object for the new hub
      */
-    public ReplenishData addReplenishment() {
-        return importer.getReplenishData();
+    public HubData addHub() {
+        return importer.getHubData();
     }
 
     /**

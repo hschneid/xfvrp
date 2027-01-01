@@ -4,6 +4,7 @@ import xf.xfvrp.base.*;
 import xf.xfvrp.base.compartment.CompartmentLoad;
 import xf.xfvrp.base.exception.XFVRPException;
 import xf.xfvrp.base.exception.XFVRPExceptionType;
+import xf.xfvrp.base.metric.InternalMetric;
 import xf.xfvrp.base.preset.BlockNameConverter;
 
 import java.util.Arrays;
@@ -29,6 +30,8 @@ public class Context {
     public static final int DRIVING_TIME = 6; // only driving time
     private final float[] routeVar;
     private final XFVRPModel model;
+    private final Vehicle vehicle;
+    private final InternalMetric metric;
     // Variables
     private int maxGlobalNodeIdx;
     private CompartmentLoad[] amountsOfRoute;
@@ -46,7 +49,13 @@ public class Context {
     private float[] lastDrivenDistance;
 
     public Context(XFVRPModel model) {
+        this(model, model.getVehicle());
+    }
+
+    Context(XFVRPModel model, Vehicle vehicle) {
         this.model = model;
+        this.vehicle = vehicle;
+        this.metric = model.getMetric(vehicle);
         routeVar = new float[7];
         routeVar[ROUTE_IDX] = -1;
     }
@@ -78,8 +87,6 @@ public class Context {
     }
 
     public void resetDrivingTime() {
-        Vehicle vehicle = model.getVehicle();
-
         routeVar[DRIVING_TIME] = 0;
         routeVar[TIME] += vehicle.getWaitingTimeBetweenShifts();
         routeVar[DURATION] += vehicle.getWaitingTimeBetweenShifts();
@@ -111,16 +118,21 @@ public class Context {
         routeVar[DURATION] = loadingTimeAtDepot;
     }
 
+    /**
+     * Initializes the load at a depot or replenishes eligible compartments at a replenish hub.
+     * At a replenish hub, compartments that cannot be replenished keep their existing load.
+     */
     public void resetAmountsOfRoute() throws XFVRPException {
-        // Assumption: currentNode = DEPOT or REPLENISH
+        // Assumption: currentNode = DEPOT or a replenish hub.
+        var replenish = currentNode.isReplenishHub();
 
         for (int compartmentIdx = amountsOfRoute.length - 1; compartmentIdx >= 0; compartmentIdx--) {
-            // If replenishment is not allowed, ignore rest
-            if (currentNode.getSiteType() == SiteType.REPLENISH && !model.getCompartments()[compartmentIdx].isReplenished()) {
+            // If replenishment is not allowed, leave this compartment untouched.
+            if (replenish && !model.getCompartments()[compartmentIdx].isReplenished()) {
                 continue;
             }
 
-            if (currentNode.getSiteType() == SiteType.REPLENISH) {
+            if (replenish) {
                 amountsOfRoute[compartmentIdx].replenish();
             } else {
                 amountsOfRoute[compartmentIdx].clear();
@@ -237,6 +249,20 @@ public class Context {
         return model;
     }
 
+    /** Returns the vehicle that remains bound for this route evaluation. */
+    public Vehicle getVehicle() {
+        return vehicle;
+    }
+
+    /** Returns the travel metric of the bound vehicle. */
+    public InternalMetric getMetric() {
+        return metric;
+    }
+
+    Node getCurrentDepot() {
+        return currentDepot;
+    }
+
     public float getDrivingTime() {
         return routeVar[DRIVING_TIME];
     }
@@ -253,15 +279,23 @@ public class Context {
         return (routeVar[TIME] < timeWindow[0]) ? timeWindow[0] - routeVar[TIME] : 0;
     }
 
-    public int checkCapacities() {
-        Vehicle vehicle = model.getVehicle();
-
-        int sum = 0;
-        for (int compartment = 0; compartment < model.getCompartments().length; compartment++) {
-            sum += (int) amountsOfRoute[compartment].checkCapacity(vehicle.getCapacity());
+    /** Returns the total overload across compartments, including fractional amounts. */
+    public float checkCapacities() {
+        var sum = 0f;
+        for (var load : amountsOfRoute) {
+            sum += load.checkCapacity(vehicle.getCapacity());
         }
 
         return sum;
+    }
+
+    /** Returns the operation's service time plus site service when a new location is reached. */
+    public float getServiceTime() {
+        var service = currentNode.getServiceTime();
+        if (lastDrivenDistance[0] != 0) {
+            service += currentNode.getServiceTimeForSite();
+        }
+        return service;
     }
 
     public int setAndCheckPresetSequence(int blockIndex) {

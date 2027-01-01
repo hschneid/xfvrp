@@ -66,11 +66,10 @@ public class SearchCache {
      * Called after an improving move has been applied. Sets the changed routes
      * and removes all cached entries involving those routes.
      */
-    public void invalidateRoutes(int routeA, int routeB) {
+    public void invalidateRoutes(int... routes) {
         changedRoutes.clear();
-        changedRoutes.add(routeA);
-        if (routeA != routeB) {
-            changedRoutes.add(routeB);
+        for (var route : routes) {
+            changedRoutes.add(route);
         }
         removeEntriesForChangedRoutes();
         initialized = true;

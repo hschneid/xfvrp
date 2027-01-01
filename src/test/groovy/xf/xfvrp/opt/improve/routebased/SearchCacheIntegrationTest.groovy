@@ -5,12 +5,10 @@ import util.instances.Helper
 import util.instances.TestNode
 import util.instances.TestVehicle
 import util.instances.TestXFVRPModel
-import xf.xfvrp.base.LoadType
-import xf.xfvrp.base.Node
-import xf.xfvrp.base.SiteType
-import xf.xfvrp.base.XFVRPModel
+import xf.xfvrp.base.*
 import xf.xfvrp.opt.Solution
 import xf.xfvrp.opt.improve.routebased.move.XFVRPBorderMoveSearchUtil
+import xf.xfvrp.opt.improve.routebased.move.XFVRPMoveUtil
 import xf.xfvrp.opt.improve.routebased.move.XFVRPSegmentMove
 import xf.xfvrp.opt.improve.routebased.move.XFVRPSingleMove
 import xf.xfvrp.opt.improve.routebased.swap.XFVRPBorderSegmentExchange
@@ -113,7 +111,7 @@ class SearchCacheIntegrationTest extends Specification {
         def service = new XFVRPBorderSegmentExchange()
 
         when:
-        def initialMoves = drain(service.search(sol))
+        def initialMoves = drain(service.search(new RouteSearchContext(sol)))
         def unchangedPair = service.searchCache.getMoves(0, 0)
 
         then:
@@ -125,12 +123,61 @@ class SearchCacheIntegrationTest extends Specification {
         when:
         sol.setRoute(1, [n[0], n[4], n[5], n[6], n[0]] as Node[])
         service.searchCache.invalidateRoutes(1, 1)
-        def updatedMoves = drain(service.search(sol))
+        def updatedMoves = drain(service.search(new RouteSearchContext(sol)))
 
         then:
         service.searchCache.getMoves(0, 0).is(unchangedPair)
         updatedMoves != initialMoves
         updatedMoves == fullBorderSearch(sol)
+    }
+
+    def "Evaluates and reverses three changed routes using returned slots, not candidate fields"() {
+        given:
+        def model = createMultiRouteModel()
+        def n = model.nodes
+        def solution = Helper.setNoNorm(model,
+                [n[0], n[1], n[2], n[3], n[0], n[4], n[5], n[6], n[0], n[7], n[8], n[0], n[9], n[0]] as Node[])
+        def evaluated = []
+        def service = new XFVRPSingleMove() {
+            @Override
+            protected Queue<float[]> search(RouteSearchContext context) {
+                return new ArrayDeque<float[]>([[1, 0, 0, 0, 0, 0, 0, 0] as float[]])
+            }
+
+            @Override
+            protected ChangedRoutes change(Solution sol, float[] candidate) {
+                def first = XFVRPMoveUtil.change(sol, [1, 1, 2, 1, 1, 0, 0, 0] as float[])
+                def second = XFVRPMoveUtil.change(sol, [1, 2, 3, 2, 1, 0, 0, 0] as float[])
+                return new ChangedRoutes([1, 2, 3] as int[],
+                        [first.oldRoutes()[0], first.oldRoutes()[1], second.oldRoutes()[1]] as Node[][])
+            }
+
+            @Override
+            Quality check(Solution sol, int... slots) {
+                evaluated.addAll(slots.toList())
+                return super.check(sol, slots)
+            }
+        }
+        service.setModel(model)
+        def baseline = service.check(solution)
+        def oldRoutes = solution.routes.clone()
+        def oldIds = solution.routeIds.clone()
+        def oldCosts = solution.routeQualities*.cost
+
+        when:
+        def improvement = service.improve(solution, new Quality())
+
+        then:
+        improvement == null
+        evaluated == [1, 2, 3]
+        solution.routes.toList().withIndex().every { route, i -> route.is(oldRoutes[i]) }
+        solution.routeIds[0] == oldIds[0]
+        solution.routeIds[1] != oldIds[1]
+        solution.routeIds[2] != oldIds[2]
+        solution.routeIds[3] != oldIds[3]
+        solution.routeQualities*.cost == oldCosts
+        Math.abs(solution.quality.fitness - baseline.fitness) < 0.001
+        !service.searchCache.isInitialized()
     }
 
     private static List<List<Float>> fullBorderSearch(Solution solution) {

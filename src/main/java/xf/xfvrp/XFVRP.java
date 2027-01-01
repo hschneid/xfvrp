@@ -1,17 +1,15 @@
 package xf.xfvrp;
 
-import xf.xfvrp.base.*;
+import xf.xfvrp.base.XFVRPModel;
+import xf.xfvrp.base.XFVRPParameter;
 import xf.xfvrp.base.exception.XFVRPException;
-import xf.xfvrp.base.exception.XFVRPExceptionType;
 import xf.xfvrp.base.monitor.StatusCode;
 import xf.xfvrp.base.xfvrp.XFVRPData;
 import xf.xfvrp.opt.Solution;
 import xf.xfvrp.opt.XFVRPOptBase;
-import xf.xfvrp.opt.XFVRPOptSplitter;
 import xf.xfvrp.opt.XFVRPOptType;
-import xf.xfvrp.opt.init.ModelBuilder;
+import xf.xfvrp.opt.fleetmix.FleetOptimizationSelector;
 import xf.xfvrp.opt.init.precheck.PreCheckService;
-import xf.xfvrp.opt.init.solution.InitialSolutionBuilder;
 import xf.xfvrp.report.Report;
 import xf.xfvrp.report.build.ReportBuilder;
 
@@ -60,79 +58,24 @@ public class XFVRP extends XFVRPData {
 		statusManager.fireMessage(StatusCode.RUNNING, "XFVRP started");
 		statusManager.setStartTime();
 
-		// Flush import buffer
-		importer.finishImport();
 		vehicleSolutionList.clear();
+		lastModel = null;
 
-		// Copy imported data to internal data structure
-		Vehicle[] vehicles = importer.getVehicles();
-		Node[] nodes = importer.getNodes(vehicles, statusManager);
+		// Convert and check input
+		var input = new PreCheckService().readAndCheck(importer, parameters, metric, optList, statusManager);
 
-		// Check of input parameter
-		if(importer.getDepotList().size() == 0) {
-			statusManager.fireMessage(StatusCode.ABORT, "No depot is given.");
-			throw new XFVRPException(XFVRPExceptionType.ILLEGAL_INPUT, "No depot is given.");
+		// Optimize
+		var heuristic = new FleetOptimizationSelector().select(input, parameters);
+		var vehicleSolutions = heuristic.execute(input, metric, parameters, optList, statusManager);
+
+		vehicleSolutionList.addAll(vehicleSolutions);
+		for (var solution : vehicleSolutions) {
+			if (solution.getModel() != null) {
+				lastModel = solution.getModel();
+			}
 		}
-		if(vehicles.length == 0) {
-			statusManager.fireMessage(StatusCode.ABORT, "No vehicle information are present.");
-			throw new XFVRPException(XFVRPExceptionType.ILLEGAL_INPUT, "No vehicle information are present.");
-		}
-
-		List<Solution> solutions = getParameters()
-				.getMixedFleetHeuristic()
-				.execute(
-						nodes,
-						importer.getCompartmentTypes(),
-						vehicles,
-						this::executeRoutePlanning,
-						metric,
-						parameters,
-						statusManager
-				);
-
-		vehicleSolutionList.addAll(solutions);
 
 		statusManager.fireMessage(StatusCode.FINISHED, "XFVRP finished successfully.");
-	}
-
-	/**
-	 * Calculates a single vehicle VRP for a given vehicle with all
-	 * announced optimization procedures.
-	 */
-	private Solution executeRoutePlanning(RoutingDataBag dataBag) throws XFVRPException {
-		Node[] nodes = new PreCheckService().precheck(dataBag.nodes, dataBag.vehicle, parameters);
-		XFVRPModel model = new ModelBuilder().build(nodes, dataBag.compartmentTypes, dataBag.vehicle, metric, parameters, statusManager);
-		Solution solution = new InitialSolutionBuilder().build(model, parameters, statusManager);
-
-		// VRP optimizations, if initiated solution has appropriate length
-		if (solution.isValid()) {
-			/*
-			 * For each given optimization procedure the current
-			 * solution plan is searched for optimizations. If solution
-			 * splitting is allowed, big solution plans with a big
-			 * number of routes is splitted into smaller solution plans.
-			 * This is a speed up.
-			 */
-			XFVRPOptSplitter splitter = new XFVRPOptSplitter();
-			for (XFVRPOptBase xfvrp : optList) {
-				statusManager.fireMessage(StatusCode.RUNNING, "Optimization for algorithm " + xfvrp.getClass().getSimpleName() + " started.");
-
-				try {
-					if (parameters.isRouteSplittingAllowed() && xfvrp.isSplittable)
-						solution = splitter.execute(solution, model, statusManager, xfvrp);
-					else
-						solution = xfvrp.execute(solution, model, statusManager);
-				} catch (UnsupportedOperationException usoex) {
-					statusManager.fireMessage(StatusCode.EXCEPTION, "Splitting encountert problem:\n" + usoex.getMessage());
-				}
-			}
-
-			// Normalization of last result
-			NormalizeSolutionService.normalizeRoute(solution);
-		}
-
-		lastModel = model;
-		return solution;
 	}
 
 	/**
@@ -144,8 +87,7 @@ public class XFVRP extends XFVRPData {
 	 * @return A report data structure with detailed information about the route plan or null if no solution was calculated.
 	 */
 	public Report getReport() throws XFVRPException {
-		if(vehicleSolutionList.size() > 0) {
-
+		if(!vehicleSolutionList.isEmpty()) {
 			Report rep = new Report(lastModel);
 			for (Solution sol : vehicleSolutionList)
 				rep.importReport(new ReportBuilder().getReport(sol));

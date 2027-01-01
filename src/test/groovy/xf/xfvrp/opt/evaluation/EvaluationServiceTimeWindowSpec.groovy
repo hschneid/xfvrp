@@ -50,7 +50,8 @@ class EvaluationServiceTimeWindowSpec extends Specification {
 
 	def nr = new TestNode(
 	externID: "REP",
-	siteType: SiteType.REPLENISH,
+	siteType: SiteType.HUB,
+	hubType: HubType.REPLENISH,
 	demand: [0, 0],
 	timeWindow: [[0,99],[2,99]]
 	).getNode()
